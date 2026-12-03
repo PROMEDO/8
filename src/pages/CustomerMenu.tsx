@@ -5778,7 +5778,7 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
                                       {priceInfo.rawBefore > 0 && (
                                         <span className="pm-mnx-row-old tabular-nums">{formattedBeforePrice}</span>
                                       )}
-                                      {it.calories && (
+                                      {it.showCalories === true && it.calories && (
                                         <span className="pm-mnx-kcal">
                                           <Flame size={14} style={{ color: '#DD6D3F' }} />
                                           <span>{it.calories}</span>
@@ -6492,14 +6492,15 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
                     .map((b, i) => (isMenuxTheme ? renderMenuxBadge(b, i) : renderBadge(b, i)))}
               </div>
 
-              {((!isEstore && activeProduct.prepTime) || activeProduct.calories || selectedSize?.cal) && (
+              {((!isEstore && activeProduct.prepTime) ||
+                (activeProduct.showCalories === true && (activeProduct.calories || selectedSize?.cal))) && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '10px', fontSize: '12.5px', color: 'var(--pm-muted)' }}>
                   {!isEstore && activeProduct.prepTime && (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                       <Clock size={14} /> {activeProduct.prepTime}
                     </span>
                   )}
-                  {(selectedSize?.cal || activeProduct.calories) && (
+                  {activeProduct.showCalories === true && (selectedSize?.cal || activeProduct.calories) && (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                       <Flame size={14} style={{ color: '#fb923c' }} /> {selectedSize?.cal || activeProduct.calories}
                     </span>
@@ -6625,7 +6626,7 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
                             )}
                             <div>
                               <b style={{ fontSize: '13.5px', color: 'var(--pm-ink)' }}>{sz.n}</b>
-                              {sz.cal && (
+                              {activeProduct.showCalories === true && sz.cal && (
                                 <span style={{ display: 'block', fontSize: '11.5px', color: 'var(--pm-muted)' }}>
                                   {sz.cal}
                                 </span>

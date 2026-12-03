@@ -1386,6 +1386,8 @@ function useDashboardController({
   const [formDesc, setFormDesc] = useState('');
   const [formImage, setFormImage] = useState('');
   const [formPrepTime, setFormPrepTime] = useState('');
+  const [formShowCalories, setFormShowCalories] = useState(false);
+  const [formCalories, setFormCalories] = useState('');
   const [formBadgeText, setFormBadgeText] = useState('');
   const [formBadgeType, setFormBadgeType] = useState<'red' | 'gold' | 'green' | 'accent'>('accent');
   const [formAllergens, setFormAllergens] = useState('');
@@ -1398,7 +1400,7 @@ function useDashboardController({
   );
 
   const [hasVariableSizes, setHasVariableSizes] = useState(false);
-  const [formSizes, setFormSizes] = useState<Array<{ n: string; p: number | '' }>>([
+  const [formSizes, setFormSizes] = useState<Array<{ n: string; p: number | ''; cal?: string }>>([
     { n: '', p: '' },
   ]);
 
@@ -2988,6 +2990,8 @@ function useDashboardController({
     setFormDesc('');
     setFormImage('');
     setFormPrepTime('');
+    setFormShowCalories(false);
+    setFormCalories('');
     setFormBadgeText('');
     setFormBadgeType('accent');
     setFormAllergens('');
@@ -3029,7 +3033,14 @@ function useDashboardController({
     if (!formName.trim()) return null;
     const cleanSizes = hasVariableSizes
       ? formSizes
-          .map((s) => ({ n: s.n.trim(), p: Number(s.p) || 0 }))
+          .map((s) => {
+            const cleanCal = String(s.cal || '').trim();
+            return {
+              n: s.n.trim(),
+              p: Number(s.p) || 0,
+              ...(cleanCal ? { cal: cleanCal } : {}),
+            };
+          })
           .filter((s) => s.n)
       : [];
     if (hasVariableSizes && cleanSizes.length === 0) return null;
@@ -3100,6 +3111,8 @@ function useDashboardController({
       noDelivery: formDineInOnly ? undefined : formNoDelivery || undefined,
       noPickup: formDineInOnly ? undefined : formNoPickup || undefined,
       prepTime: !terms.isStore && formPrepTime ? `${formPrepTime} دقيقة` : undefined,
+      showCalories: Boolean(formShowCalories),
+      calories: formCalories.trim() || undefined,
       badges: formBadgeText.trim() ? [{ type: formBadgeType, text: formBadgeText.trim() }] : [],
       date: existing?.date || new Date().toLocaleDateString('ar-IQ-u-nu-latn'),
       o: existing ? existing.o : allItems.length,
@@ -3299,6 +3312,7 @@ function useDashboardController({
       .map((s: any) => ({
         n: String(s?.n || s?.label || s?.name || '').trim(),
         p: Number(s?.p ?? s?.pr ?? s?.price ?? 0) as number | '',
+        cal: s?.cal !== undefined && s?.cal !== null ? String(s.cal).trim() : '',
       }))
       .filter((s) => s.n);
 
@@ -3315,17 +3329,17 @@ function useDashboardController({
 
     const normSched = normalizeAvailabilitySchedule(item.availabilitySchedule);
     const nextHasSizes = existingSizes.length > 0;
-    const nextSizes =
+    const nextSizes: Array<{ n: string; p: number | ''; cal?: string }> =
       existingSizes.length > 0
         ? existingSizes
         : terms.isStore
         ? [
-            { n: '128GB', p: '' as number | '' },
-            { n: '256GB', p: '' as number | '' },
+            { n: '128GB', p: '' as number | '', cal: '' },
+            { n: '256GB', p: '' as number | '', cal: '' },
           ]
         : [
-            { n: 'سنجل', p: '' as number | '' },
-            { n: 'دبل', p: '' as number | '' },
+            { n: 'سنجل', p: '' as number | '', cal: '' },
+            { n: 'دبل', p: '' as number | '', cal: '' },
           ];
     const nextHasExtras = existingExtras.length > 0;
     const nextExtras = existingExtras.length > 0 ? existingExtras : [{ n: '', p: '' as number | '' }];
@@ -3333,6 +3347,9 @@ function useDashboardController({
     const nextChoices = existingChoices.length > 0 ? existingChoices : [''];
     const nextMaxChoices = Math.max(1, Number(item.maxChoices) || 1);
     const nextPrep = !terms.isStore && item.prepTime ? String(item.prepTime).replace(/\D/g, '') : '';
+    const nextShowCalories = item.showCalories === true;
+    const nextCalories =
+      item.calories !== undefined && item.calories !== null ? String(item.calories).trim() : '';
     const nextBadgeText = item.badges?.[0]?.text || '';
     const nextBadgeType = (item.badges?.[0]?.type as 'red' | 'gold' | 'green' | 'accent') || 'accent';
     const nextAllergens = Array.isArray(item.allergens) ? item.allergens.join('، ') : item.allergens || '';
@@ -3346,6 +3363,8 @@ function useDashboardController({
       d: item.d || '',
       img: item.img || '',
       prep: nextPrep,
+      showCalories: nextShowCalories,
+      calories: nextCalories,
       badgeText: nextBadgeText,
       badgeType: nextBadgeType,
       allergens: nextAllergens,
@@ -3372,6 +3391,8 @@ function useDashboardController({
     setFormDesc(item.d || '');
     setFormImage(item.img || '');
     setFormPrepTime(nextPrep);
+    setFormShowCalories(nextShowCalories);
+    setFormCalories(nextCalories);
     setFormBadgeText(nextBadgeText);
     setFormBadgeType(nextBadgeType);
     setFormAllergens(nextAllergens);
@@ -3406,6 +3427,8 @@ function useDashboardController({
       d: formDesc,
       img: formImage,
       prep: formPrepTime,
+      showCalories: formShowCalories,
+      calories: formCalories,
       badgeText: formBadgeText,
       badgeType: formBadgeType,
       allergens: formAllergens,
@@ -3453,6 +3476,8 @@ function useDashboardController({
     formDesc,
     formImage,
     formPrepTime,
+    formShowCalories,
+    formCalories,
     formBadgeText,
     formBadgeType,
     formAllergens,
@@ -4475,6 +4500,10 @@ function useDashboardController({
     setFormImage,
     formPrepTime,
     setFormPrepTime,
+    formShowCalories,
+    setFormShowCalories,
+    formCalories,
+    setFormCalories,
     formBadgeText,
     setFormBadgeText,
     formBadgeType,

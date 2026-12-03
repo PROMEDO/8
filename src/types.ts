@@ -723,6 +723,7 @@ export interface MenuItem {
   extras?: MenuItemExtra[];
   choices?: any[];
   maxChoices?: number;
+  showCalories?: boolean;
   calories?: number | string;
   prepTime?: string | number;
   badges?: MenuItemBadge[];

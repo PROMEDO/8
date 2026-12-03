@@ -17,6 +17,7 @@ import {
   Compass,
   Edit,
   EyeOff,
+  Flame,
   Image as ImageIcon,
   Plus,
   ShieldCheck,
@@ -87,6 +88,10 @@ export const ItemsPage: React.FC = () => {
     setFormImage,
     formPrepTime,
     setFormPrepTime,
+    formShowCalories,
+    setFormShowCalories,
+    formCalories,
+    setFormCalories,
     formBadgeText,
     setFormBadgeText,
     formBadgeType,
@@ -606,6 +611,79 @@ export const ItemsPage: React.FC = () => {
                   </label>
                 )}
 
+                {/* Calories Section (OFF by default per item) */}
+                <div
+                  style={{
+                    borderTop: '1px solid var(--line)',
+                    padding: '14px 0 0',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div>
+                      <div
+                        style={{
+                          fontSize: '14.5px',
+                          fontWeight: 800,
+                          color: 'var(--ink)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        <Flame size={15} style={{ color: '#fb923c' }} />
+                        <span>السعرات الحرارية</span>
+                        <span
+                          style={{
+                            fontSize: '11.5px',
+                            fontWeight: 700,
+                            color: formShowCalories ? '#10b981' : 'var(--muted)',
+                          }}
+                        >
+                          ({formShowCalories ? 'مفعّل' : 'مطفأ'})
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '12px', color: 'var(--muted)' }}>
+                        مطفأ افتراضياً — فعّل هذا الخيار لعرض السعرات الحرارية لهذا العنصر
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={formShowCalories}
+                      aria-label="تفعيل عرض السعرات الحرارية"
+                      onClick={() => setFormShowCalories((prev) => !prev)}
+                      className={`ios-switch ${formShowCalories ? 'on' : 'off'}`}
+                    >
+                      <span className="ios-switch-thumb" />
+                    </button>
+                  </div>
+
+                  {formShowCalories && (
+                    <label className="f" style={{ marginBottom: 0 }}>
+                      عدد السعرات الحرارية (اختياري)
+                      <input
+                        type="text"
+                        value={formCalories}
+                        onChange={(e) => setFormCalories(e.target.value)}
+                        placeholder="مثال: 450 سعرة"
+                        className="mp-themed-input"
+                      />
+                    </label>
+                  )}
+                </div>
+
                 {/* Pricing Section */}
                 <div
                   style={{
@@ -706,63 +784,77 @@ export const ItemsPage: React.FC = () => {
                     <div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
                         {formSizes.map((sz, idx) => (
-                          <div
-                            key={idx}
-                            style={{
-                              display: 'grid',
-                              gridTemplateColumns: 'minmax(0, 1.5fr) minmax(110px, 1fr) auto',
-                              gap: '8px',
-                              alignItems: 'center',
-                            }}
-                          >
-                            <input
-                              type="text"
-                              value={sz.n}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setFormSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, n: val } : row)));
-                              }}
-                              placeholder={
-                                terms.isStore
-                                  ? `الخيار #${idx + 1}`
-                                  : `الحجم #${idx + 1}`
-                              }
-                              className="mp-themed-input"
-                            />
-                            <input
-                              type="number"
-                              value={sz.p}
-                              onChange={(e) => {
-                                const val = e.target.value === '' ? '' : Number(e.target.value);
-                                setFormSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, p: val } : row)));
-                              }}
-                              placeholder={`السعر (${currency})`}
-                              className="mp-themed-input"
-                            />
-                            <button
-                              type="button"
-                              aria-label={terms.isStore ? 'حذف الخيار' : 'حذف الحجم'}
-                              onClick={() => {
-                                if (formSizes.length === 1) {
-                                  setFormSizes([{ n: '', p: '' }]);
-                                } else {
-                                  setFormSizes((prev) => prev.filter((_, i) => i !== idx));
-                                }
-                              }}
+                          <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <div
                               style={{
-                                width: '38px',
-                                height: '38px',
-                                borderRadius: '999px',
-                                border: '1px solid rgba(239, 68, 68, 0.35)',
-                                background: 'rgba(239, 68, 68, 0.12)',
-                                color: '#ef4444',
                                 display: 'grid',
-                                placeItems: 'center',
-                                cursor: 'pointer',
+                                gridTemplateColumns: 'minmax(0, 1.5fr) minmax(110px, 1fr) auto',
+                                gap: '8px',
+                                alignItems: 'center',
                               }}
                             >
-                              <Trash2 size={15} />
-                            </button>
+                              <input
+                                type="text"
+                                value={sz.n}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setFormSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, n: val } : row)));
+                                }}
+                                placeholder={
+                                  terms.isStore
+                                    ? `الخيار #${idx + 1}`
+                                    : `الحجم #${idx + 1}`
+                                }
+                                className="mp-themed-input"
+                              />
+                              <input
+                                type="number"
+                                value={sz.p}
+                                onChange={(e) => {
+                                  const val = e.target.value === '' ? '' : Number(e.target.value);
+                                  setFormSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, p: val } : row)));
+                                }}
+                                placeholder={`السعر (${currency})`}
+                                className="mp-themed-input"
+                              />
+                              <button
+                                type="button"
+                                aria-label={terms.isStore ? 'حذف الخيار' : 'حذف الحجم'}
+                                onClick={() => {
+                                  if (formSizes.length === 1) {
+                                    setFormSizes([{ n: '', p: '', cal: '' }]);
+                                  } else {
+                                    setFormSizes((prev) => prev.filter((_, i) => i !== idx));
+                                  }
+                                }}
+                                style={{
+                                  width: '38px',
+                                  height: '38px',
+                                  borderRadius: '999px',
+                                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                                  background: 'rgba(239, 68, 68, 0.12)',
+                                  color: '#ef4444',
+                                  display: 'grid',
+                                  placeItems: 'center',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                            {formShowCalories && (
+                              <input
+                                type="text"
+                                value={sz.cal || ''}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setFormSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, cal: val } : row)));
+                                }}
+                                placeholder={`سعرات ${terms.isStore ? 'هذا الخيار' : 'هذا الحجم'} (اختياري) مثال: 450 سعرة`}
+                                className="mp-themed-input"
+                                style={{ fontSize: '12.5px' }}
+                              />
+                            )}
                           </div>
                         ))}
                       </div>
