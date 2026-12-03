@@ -1,5 +1,5 @@
 /* @license SPDX-License-Identifier: Apache-2.0 */
-const CACHE_NAME = 'menuplus-shell-v8';
+const CACHE_NAME = 'menuplus-shell-v9';
 const SHELL_ASSETS = [
   '/manifest.webmanifest',
   '/assets/aistudio/icon_f95f5a07.png',
@@ -159,8 +159,6 @@ self.addEventListener('push', (event) => {
       if (!existingNotifs || existingNotifs.length === 0) {
         await self.registration.showNotification(data.title, {
           body: data.body,
-          icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
           tag: notifTag,
           renotify: true,
           requireInteraction: true,

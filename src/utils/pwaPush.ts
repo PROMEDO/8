@@ -62,10 +62,21 @@ export async function showOrderOsNotification(payload: OrderOsNotificationPayloa
   const tag = cleanOrderId ? `menuplus-order-${cleanOrderId}` : `menuplus-new-order-${Date.now()}`;
   const targetUrl = payload.url || '/dashboard/orders';
 
+  const cleanRid = String(payload.rid || '').trim();
+  const isStandalonePwa =
+    typeof window !== 'undefined' &&
+    ((typeof window.matchMedia === 'function' &&
+      (window.matchMedia('(display-mode: standalone)').matches ||
+        window.matchMedia('(display-mode: minimal-ui)').matches)) ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true);
+  const menuIconUrl =
+    !isStandalonePwa && cleanRid
+      ? `/api/pwa/dashboard-icon?rid=${encodeURIComponent(cleanRid)}`
+      : undefined;
+
   const swOptions = {
     body: payload.body,
-    icon: '/pwa-192x192.png',
-    badge: '/pwa-192x192.png',
+    ...(menuIconUrl ? { icon: menuIconUrl } : {}),
     tag,
     renotify: false,
     requireInteraction: true,
@@ -106,7 +117,7 @@ export async function showOrderOsNotification(payload: OrderOsNotificationPayloa
   try {
     const notif = new Notification(payload.title, {
       body: payload.body,
-      icon: '/pwa-192x192.png',
+      ...(menuIconUrl ? { icon: menuIconUrl } : {}),
       tag,
       dir: 'rtl',
       lang: 'ar',

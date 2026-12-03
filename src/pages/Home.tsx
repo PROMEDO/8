@@ -86,7 +86,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const smoothScrollProgress = useSpring(scrollYProgress, { stiffness: 180, damping: 28, restDelta: 0.001 });
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly');
+  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('annual');
   const [activeInfoPage, setActiveInfoPage] = useState<InfoPageId | null>(() => initialInfoPage || null);
   const [showAddonsModal, setShowAddonsModal] = useState(false);
   const [purchaseModalPlan, setPurchaseModalPlan] = useState<PricingPlan | null>(null);
@@ -1519,38 +1519,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             >
               <button
                 type="button"
-                onClick={() => setBillingCycle('monthly')}
-                style={{
-                  position: 'relative',
-                  border: 0,
-                  borderRadius: '9999px',
-                  padding: '8px 20px',
-                  fontSize: '13.5px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  background: 'transparent',
-                  color: billingCycle === 'monthly' ? '#ffffff' : 'var(--muted)',
-                  transition: 'color 0.4s ease',
-                  zIndex: 1,
-                }}
-              >
-                {billingCycle === 'monthly' && (
-                  <motion.span
-                    className="mp-billing-active-pill"
-                    layoutId="homeBillingPill"
-                    transition={{ type: 'spring', stiffness: 210, damping: 28 }}
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      borderRadius: '9999px',
-                      zIndex: -1,
-                    }}
-                  />
-                )}
-                <span>{currentLang === 'ar' ? (pricingCfg?.monthlyLabel || 'اشتراك شهري') : t.monthlyBilling}</span>
-              </button>
-              <button
-                type="button"
                 onClick={() => setBillingCycle('annual')}
                 style={{
                   position: 'relative',
@@ -1595,6 +1563,38 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   {currentLang === 'ar' ? (pricingCfg?.annualBadge || 'احصل على شهر مجاني') : tr('احصل على شهر مجاني', 'مانگێک بێبەرامبەر', '1 Month Free')}
                 </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBillingCycle('monthly')}
+                style={{
+                  position: 'relative',
+                  border: 0,
+                  borderRadius: '9999px',
+                  padding: '8px 20px',
+                  fontSize: '13.5px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  background: 'transparent',
+                  color: billingCycle === 'monthly' ? '#ffffff' : 'var(--muted)',
+                  transition: 'color 0.4s ease',
+                  zIndex: 1,
+                }}
+              >
+                {billingCycle === 'monthly' && (
+                  <motion.span
+                    className="mp-billing-active-pill"
+                    layoutId="homeBillingPill"
+                    transition={{ type: 'spring', stiffness: 210, damping: 28 }}
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      borderRadius: '9999px',
+                      zIndex: -1,
+                    }}
+                  />
+                )}
+                <span>{currentLang === 'ar' ? (pricingCfg?.monthlyLabel || 'اشتراك شهري') : t.monthlyBilling}</span>
               </button>
             </div>
           </div>
