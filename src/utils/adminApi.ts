@@ -106,15 +106,23 @@ export interface AccountUpdatePayload {
 }
 
 export interface CreatePartnerPayload {
-  projectName: string;
+  projectName?: string;
   ownerName?: string;
-  phone?: string;
+  phone: string;
+  email?: string;
+  role?: 'partner' | 'admin';
   projectType?: string;
   planId?: string;
   planName?: string;
   durationDays?: number;
   isPaid?: boolean;
   password?: string;
+  slug?: string;
+  currency?: string;
+  address?: string;
+  whatsapp?: string;
+  verifiedPartner?: boolean;
+  active?: boolean;
 }
 
 export interface MyAccountProfile {
@@ -230,6 +238,12 @@ export async function fetchAccountsApi(): Promise<{
 
 export async function createPartnerApi(payload: CreatePartnerPayload): Promise<{
   account: ManagedAccountRecord;
+  restaurant?: {
+    id: string;
+    slug: string;
+    subdomain?: string;
+    n: string;
+  } | null;
   persisted: boolean;
   source: 'database' | 'memory';
 }> {

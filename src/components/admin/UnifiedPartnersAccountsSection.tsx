@@ -10,10 +10,15 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
+  BadgeCheck,
   Ban,
+  Building2,
+  Check,
   CheckCircle2,
+  Copy,
   Crown,
   Eye,
+  EyeOff,
   KeyRound,
   Link2,
   Loader2,
@@ -25,6 +30,7 @@ import {
   Shield,
   Trash2,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import { PricingPlan, Session } from '../../types';
@@ -95,6 +101,46 @@ const DURATION_PRESETS = [
   { days: 365, label: 'سنة (365 يوم)' },
 ];
 
+const CURRENCY_OPTIONS = [
+  { value: 'د.ع', label: 'دينار عراقي (د.ع)' },
+  { value: 'USD', label: 'دولار أمريكي (USD)' },
+  { value: 'SAR', label: 'ريال سعودي (SAR)' },
+  { value: 'AED', label: 'درهم إماراتي (AED)' },
+  { value: 'JOD', label: 'دينار أردني (JOD)' },
+  { value: 'KWD', label: 'دينار كويتي (KWD)' },
+];
+
+function normalizePhoneDigitsForCheck(raw: string): string {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('964') && d.length >= 12) d = '0' + d.slice(3);
+  else if (d.startsWith('7') && d.length === 10) d = '0' + d;
+  return d;
+}
+
+function computeFutureIsoDate(days: number): string {
+  const safe = Math.max(1, Math.min(3650, Math.round(days || 30)));
+  const dt = new Date();
+  dt.setUTCDate(dt.getUTCDate() + safe);
+  return dt.toISOString().slice(0, 10);
+}
+
+function generateStrongPassword(len = 10): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '@#$%';
+  const all = upper + lower + digits + symbols;
+  const pick = (pool: string) => pool[Math.floor(Math.random() * pool.length)];
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  while (chars.length < len) chars.push(pick(all));
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
+
 export const UnifiedPartnersAccountsSection: React.FC<UnifiedPartnersAccountsSectionProps> = ({
   session,
   plans,
@@ -156,18 +202,39 @@ export const UnifiedPartnersAccountsSection: React.FC<UnifiedPartnersAccountsSec
   const [confirmRealOwnerDelete, setConfirmRealOwnerDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Add Partner Modal
+  // Add Account & Project Modal (Overhauled 360°)
   const [showAddModal, setShowAddModal] = useState(false);
+  const [newRole, setNewRole] = useState<'partner' | 'admin'>('partner');
   const [newProjectName, setNewProjectName] = useState('');
   const [newOwnerName, setNewOwnerName] = useState('');
   const [newPhone, setNewPhone] = useState('');
+  const [newEmail, setNewEmail] = useState('');
   const [newProjectType, setNewProjectType] = useState('restaurant');
+  const [newCurrency, setNewCurrency] = useState('د.ع');
+  const [newCustomSlug, setNewCustomSlug] = useState('');
+  const [newAddress, setNewAddress] = useState('');
+  const [newWhatsapp, setNewWhatsapp] = useState('');
   const [newPlanId, setNewPlanId] = useState(plans[0]?.id || 'starter');
   const [newDurationDays, setNewDurationDays] = useState<number>(30);
-  const [newIsPaid, setNewIsPaid] = useState(true);
+  const [newIsPaid, setNewIsPaid] = useState(Boolean(plans[0] ? Number(plans[0].pr || 0) > 0 : true));
+  const [newVerifiedPartner, setNewVerifiedPartner] = useState(false);
+  const [newActiveImmediately, setNewActiveImmediately] = useState(true);
   const [newPassword, setNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [newAllowOtpOnly, setNewAllowOtpOnly] = useState(false);
   const [addError, setAddError] = useState('');
   const [isAdding, setIsAdding] = useState(false);
+  const [createdResult, setCreatedResult] = useState<{
+    account: ManagedAccountRecord;
+    phone: string;
+    password: string;
+    slug: string;
+    projectName: string;
+    role: 'partner' | 'admin';
+    expiresAt?: string;
+    copied?: boolean;
+  } | null>(null);
+  const addModalBodyRef = useRef<HTMLDivElement | null>(null);
 
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setIsLoading(true);
@@ -420,52 +487,189 @@ export const UnifiedPartnersAccountsSection: React.FC<UnifiedPartnersAccountsSec
     }
   };
 
+  const canCreateAdminRole = !session.staffId && Boolean(session.admin);
+
+  const resetAddModalForm = useCallback(() => {
+    const defaultPlan = plans[0];
+    setNewRole('partner');
+    setNewProjectName('');
+    setNewOwnerName('');
+    setNewPhone('');
+    setNewEmail('');
+    setNewProjectType('restaurant');
+    setNewCurrency('د.ع');
+    setNewCustomSlug('');
+    setNewAddress('');
+    setNewWhatsapp('');
+    setNewPlanId(defaultPlan?.id || 'starter');
+    setNewDurationDays(30);
+    setNewIsPaid(Boolean(defaultPlan ? Number(defaultPlan.pr || 0) > 0 : true));
+    setNewVerifiedPartner(false);
+    setNewActiveImmediately(true);
+    setNewPassword('');
+    setShowNewPassword(false);
+    setNewAllowOtpOnly(false);
+    setAddError('');
+    setCreatedResult(null);
+    window.requestAnimationFrame(() => {
+      if (addModalBodyRef.current) {
+        addModalBodyRef.current.scrollTop = 0;
+      }
+    });
+  }, [plans]);
+
+  const cleanNewPhoneDigits = normalizePhoneDigitsForCheck(newPhone);
+  const duplicatePhoneMatch = useMemo(() => {
+    if (cleanNewPhoneDigits.length < 7) return null;
+    return (
+      records.find((r) => {
+        const rd = normalizePhoneDigitsForCheck(r.phone || r.identifier || '');
+        return rd && rd === cleanNewPhoneDigits;
+      }) || null
+    );
+  }, [records, cleanNewPhoneDigits]);
+
+  const cleanNewEmail = newEmail.trim().toLowerCase();
+  const duplicateEmailMatch = useMemo(() => {
+    if (!cleanNewEmail || !cleanNewEmail.includes('@')) return null;
+    return (
+      records.find((r) => (r.email || '').trim().toLowerCase() === cleanNewEmail) || null
+    );
+  }, [records, cleanNewEmail]);
+
+  const normalizedCustomSlug = useMemo(
+    () => newCustomSlug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, ''),
+    [newCustomSlug]
+  );
+
+  const duplicateSlugMatch = useMemo(() => {
+    if (normalizedCustomSlug.length < 3) return null;
+    return (
+      records.find(
+        (r) =>
+          (r.slug || '').toLowerCase() === normalizedCustomSlug ||
+          (r.subdomain || '').toLowerCase() === normalizedCustomSlug
+      ) || null
+    );
+  }, [records, normalizedCustomSlug]);
+
   const handleAddPartnerSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canCreatePartner) return;
-    if (!newProjectName.trim()) {
-      setAddError('أدخل اسم المشروع أو المطعم');
+
+    const trimmedPhone = newPhone.trim();
+    const digitsCount = trimmedPhone.replace(/\D/g, '').length;
+    if (!trimmedPhone || digitsCount < 7) {
+      setAddError('يرجى إدخال رقم هاتف صحيح للحساب (7 أرقام فأكثر)');
       return;
     }
-    if (newPassword.trim() && newPassword.trim().length < 8) {
-      setAddError('كلمة المرور يجب أن تكون 8 خانات على الأقل (أرقام أو أحرف أو رموز)');
+    if (duplicatePhoneMatch) {
+      setAddError(
+        `رقم الهاتف مسجل مسبقاً (${duplicatePhoneMatch.projectName || duplicatePhoneMatch.name})`
+      );
+      return;
+    }
+    if (cleanNewEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanNewEmail)) {
+      setAddError('صيغة البريد الإلكتروني غير صحيحة');
+      return;
+    }
+    if (duplicateEmailMatch) {
+      setAddError('البريد الإلكتروني مستخدم في حساب آخر');
+      return;
+    }
+
+    if (newRole === 'partner' && !newProjectName.trim()) {
+      setAddError('يرجى إدخال اسم المشروع أو المطعم');
+      return;
+    }
+
+    if (newRole === 'partner' && newCustomSlug.trim()) {
+      if (normalizedCustomSlug.length < 3) {
+        setAddError('الرابط المخصص يجب أن يتكون من 3 أحرف أو أرقام إنجليزية على الأقل');
+        return;
+      }
+      if (duplicateSlugMatch) {
+        setAddError(`الرابط "${normalizedCustomSlug}" محجوز لحساب آخر`);
+        return;
+      }
+    }
+
+    const trimmedPassword = newPassword.trim();
+    const passwordRequired = newRole === 'admin' || !newAllowOtpOnly;
+    if (passwordRequired && trimmedPassword.length < 8) {
+      setAddError(
+        newRole === 'admin'
+          ? 'حساب الإدارة يتطلب كلمة مرور من 8 خانات على الأقل'
+          : 'أدخل كلمة مرور من 8 خانات على الأقل (أو فعّل الدخول عبر تيليجرام فقط)'
+      );
+      return;
+    }
+    if (trimmedPassword && trimmedPassword.length < 8) {
+      setAddError('كلمة المرور يجب أن تكون 8 خانات على الأقل');
       return;
     }
 
     const chosenPlan = plans.find((pl) => pl.id === newPlanId || pl.n === newPlanId) || plans[0];
+    const safeDays = Math.max(1, Math.min(3650, Number(newDurationDays) || 30));
+
     setIsAdding(true);
     setAddError('');
     try {
-      await createPartnerApi({
-        projectName: newProjectName.trim(),
-        ownerName: newOwnerName.trim() || newProjectName.trim(),
-        phone: newPhone.trim(),
-        projectType: newProjectType,
-        planId: chosenPlan?.id || 'starter',
-        planName: chosenPlan?.n || 'الباقة الاقتصادية',
-        durationDays: Math.max(1, Number(newDurationDays) || 30),
-        isPaid: newIsPaid,
-        ...(newPassword.trim() ? { password: newPassword.trim() } : {}),
+      const res = await createPartnerApi({
+        role: newRole,
+        phone: trimmedPhone,
+        ...(cleanNewEmail ? { email: cleanNewEmail } : {}),
+        ...(newRole === 'partner'
+          ? {
+              projectName: newProjectName.trim(),
+              ownerName: newOwnerName.trim() || newProjectName.trim(),
+              projectType: newProjectType,
+              planId: chosenPlan?.id || 'starter',
+              planName: chosenPlan?.n || 'الباقة الاقتصادية',
+              durationDays: safeDays,
+              isPaid: newIsPaid,
+              currency: newCurrency,
+              ...(normalizedCustomSlug ? { slug: normalizedCustomSlug } : {}),
+              ...(newAddress.trim() ? { address: newAddress.trim() } : {}),
+              ...(newWhatsapp.trim() ? { whatsapp: newWhatsapp.trim() } : {}),
+              verifiedPartner: newVerifiedPartner,
+            }
+          : {
+              ownerName: newOwnerName.trim() || 'مدير النظام',
+            }),
+        active: newActiveImmediately,
+        ...(trimmedPassword ? { password: trimmedPassword } : {}),
       });
 
       logActivity(
         session.phone || session.email || 'المدير',
-        'إضافة شريك جديد',
-        `${newProjectName.trim()} · ${chosenPlan?.n || 'الباقة الاقتصادية'} (${newDurationDays} يوم)`,
-        'restaurant'
+        newRole === 'admin' ? 'إضافة حساب إداري' : 'إضافة شريك جديد',
+        newRole === 'admin'
+          ? `${newOwnerName.trim() || trimmedPhone} (${trimmedPhone})`
+          : `${newProjectName.trim()} · ${chosenPlan?.n || 'الباقة الاقتصادية'} (${safeDays} يوم)`,
+        newRole === 'admin' ? 'auth' : 'restaurant'
       );
 
-      setShowAddModal(false);
-      setNewProjectName('');
-      setNewOwnerName('');
-      setNewPhone('');
-      setNewPassword('');
+      setCreatedResult({
+        account: res.account,
+        phone: trimmedPhone,
+        password: trimmedPassword,
+        slug: res.restaurant?.slug || res.account.slug || res.account.rid || '',
+        projectName:
+          newRole === 'admin'
+            ? newOwnerName.trim() || 'مدير النظام'
+            : newProjectName.trim(),
+        role: newRole,
+        expiresAt: res.account.expiresAt,
+        copied: false,
+      });
+
       await syncFromServer();
       await loadData(true);
       onRefresh();
-      showToast('تم تطبيق التغيرات');
+      showToast('تم إنشاء الحساب بنجاح');
     } catch (err: unknown) {
-      setAddError(err instanceof Error ? err.message : 'تعذر إضافة الشريك');
+      setAddError(err instanceof Error ? err.message : 'تعذر إضافة الحساب');
     } finally {
       setIsAdding(false);
     }
@@ -1263,22 +1467,52 @@ export const UnifiedPartnersAccountsSection: React.FC<UnifiedPartnersAccountsSec
         )
       : null;
 
+  const handleCopyCreatedCredentials = async () => {
+    if (!createdResult) return;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const lines = [
+      `تم تفعيل حسابك بنجاح: ${createdResult.projectName}`,
+      `رقم الهاتف: ${createdResult.phone}`,
+      createdResult.password
+        ? `كلمة المرور: ${createdResult.password}`
+        : 'طريقة الدخول: عبر رمز التحقق (تيليجرام)',
+      `رابط الدخول للوحة التحكم: ${origin}/login`,
+      createdResult.role === 'partner' && createdResult.slug
+        ? `رابط المنيو العام: ${origin}/${createdResult.slug}`
+        : '',
+    ].filter(Boolean);
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCreatedResult((prev) => (prev ? { ...prev, copied: true } : prev));
+      showToast('تم نسخ بيانات الحساب والرابط');
+    } catch {
+      showToast('تعذر النسخ التلقائي');
+    }
+  };
+
   const addModalContent =
     showAddModal && typeof document !== 'undefined'
       ? createPortal(
           <div className="mp-act-backdrop" onClick={() => setShowAddModal(false)}>
             <div
-              className="mp-act-modal-box"
+              className="mp-act-modal-box mp-add-acc-box"
               dir="rtl"
               onClick={(e) => e.stopPropagation()}
               role="dialog"
               aria-modal="true"
+              aria-labelledby="mp-add-account-title"
             >
               <div className="mp-act-modal-head">
                 <div className="mp-act-modal-title-wrap">
-                  <h3>إضافة حساب ومشروع جديد</h3>
+                  <h3 id="mp-add-account-title">
+                    {createdResult ? 'تم إنشاء الحساب بنجاح' : 'إضافة حساب ومشروع جديد'}
+                  </h3>
                   <div className="mp-act-modal-sub">
-                    <span>إنشاء حساب شريك جديد وتفعيل باقته فوراً</span>
+                    <span>
+                      {createdResult
+                        ? 'الحساب جاهز ومفعّل — يمكنك نسخ بيانات الدخول أو فتح اللوحة مباشرة'
+                        : 'تسجيل حساب جديد جاهز للدخول وتفعيل باقته ورابطه مباشرة'}
+                    </span>
                   </div>
                 </div>
                 <div className="mp-act-modal-head-btns">
@@ -1293,125 +1527,499 @@ export const UnifiedPartnersAccountsSection: React.FC<UnifiedPartnersAccountsSec
                 </div>
               </div>
 
-              <div className="mp-act-modal-body">
-                {addError && (
-                  <div className="mp-act-error" role="alert">
-                    <AlertCircle size={15} style={{ flexShrink: 0 }} />
-                    <span>{addError}</span>
-                  </div>
-                )}
+              {createdResult ? (
+                <>
+                  <div className="mp-act-modal-body" ref={addModalBodyRef}>
+                    <div className="mp-add-success-card">
+                      <div className="mp-add-success-head">
+                        <span className="mp-add-success-ico">
+                          <CheckCircle2 size={22} />
+                        </span>
+                        <div>
+                          <b>{createdResult.projectName}</b>
+                          <span>
+                            {createdResult.role === 'admin' ? 'حساب مدير نظام' : 'حساب شريك متكامل'}
+                            {createdResult.expiresAt ? ` · ينتهي ${createdResult.expiresAt}` : ''}
+                          </span>
+                        </div>
+                      </div>
 
-                <form className="mp-act-subview" onSubmit={(e) => void handleAddPartnerSubmit(e)}>
-                  <div className="mp-act-form-grid">
-                    <label className="f mp-act-field">
-                      <span>رقم الهاتف</span>
-                      <input
-                        type="tel"
-                        dir="ltr"
-                        value={newPhone}
-                        onChange={(e) => setNewPhone(e.target.value)}
-                        placeholder="07701234567"
-                      />
-                    </label>
+                      <div className="mp-add-cred-list">
+                        <div className="mp-add-cred-row">
+                          <span className="muted">رقم الدخول:</span>
+                          <b dir="ltr" className="tabular-nums">{createdResult.phone}</b>
+                        </div>
+                        <div className="mp-add-cred-row">
+                          <span className="muted">كلمة المرور:</span>
+                          <b dir="ltr">
+                            {createdResult.password || 'عبر تيليجرام OTP فقط'}
+                          </b>
+                        </div>
+                        {createdResult.role === 'partner' && createdResult.slug && (
+                          <div className="mp-add-cred-row">
+                            <span className="muted">رابط المنيو:</span>
+                            <b dir="ltr">/{createdResult.slug}</b>
+                          </div>
+                        )}
+                      </div>
 
-                    <label className="f mp-act-field">
-                      <span>اسم المشروع *</span>
-                      <input
-                        type="text"
-                        value={newProjectName}
-                        onChange={(e) => setNewProjectName(e.target.value)}
-                        placeholder="اسم المطعم أو المتجر"
-                        required
-                      />
-                    </label>
+                      <div className="mp-add-success-actions">
+                        <button
+                          type="button"
+                          className="btn s"
+                          onClick={() => void handleCopyCreatedCredentials()}
+                          style={{ flex: 1, justifyContent: 'center' }}
+                        >
+                          {createdResult.copied ? <Check size={15} /> : <Copy size={15} />}
+                          <span>{createdResult.copied ? 'تم النسخ' : 'نسخ بيانات الدخول'}</span>
+                        </button>
 
-                    <div className="f mp-act-field">
-                      <span>نوع المشروع</span>
-                      <AppSelect
-                        title="نوع المشروع"
-                        value={newProjectType}
-                        onChange={(val) => setNewProjectType(val)}
-                        options={PROJECT_TYPE_OPTIONS.map((opt) => ({
-                          value: opt.value,
-                          label: opt.label,
-                        }))}
-                      />
+                        {createdResult.role === 'partner' && createdResult.account.rid && canImpersonatePartner && (
+                          <button
+                            type="button"
+                            className="btn p"
+                            onClick={() => {
+                              const ridTarget = createdResult.account.rid!;
+                              setShowAddModal(false);
+                              void handleImpersonate(ridTarget);
+                            }}
+                            style={{ flex: 1, justifyContent: 'center' }}
+                          >
+                            <KeyRound size={15} />
+                            <span>دخول للوحة المشروع</span>
+                          </button>
+                        )}
+
+                        {createdResult.role === 'partner' && createdResult.slug && (
+                          <button
+                            type="button"
+                            className="btn s"
+                            onClick={() => {
+                              const slugPath = `/${createdResult.slug}`;
+                              setShowAddModal(false);
+                              onNavigate(slugPath);
+                            }}
+                          >
+                            <Eye size={15} />
+                            <span>معاينة المنيو</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-
-                    <label className="f mp-act-field">
-                      <span>اسم المسؤول / المالك</span>
-                      <input
-                        type="text"
-                        value={newOwnerName}
-                        onChange={(e) => setNewOwnerName(e.target.value)}
-                        placeholder="اختياري"
-                      />
-                    </label>
-
-                    <div className="f mp-act-field">
-                      <span>الباقة</span>
-                      <AppSelect
-                        title="الباقة"
-                        value={newPlanId}
-                        onChange={(val) => {
-                          setNewPlanId(val);
-                          const pl = plans.find((x) => x.id === val || x.n === val);
-                          if (pl) setNewIsPaid(pl.pr > 0);
-                        }}
-                        options={plans.map((pl) => ({
-                          value: pl.id,
-                          label: pl.n,
-                          hint: `${formatNumber(pl.pr)} د.ع`,
-                        }))}
-                      />
-                    </div>
-
-                    <label className="f mp-act-field">
-                      <span>مدة الباقة (أيام)</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={3650}
-                        dir="ltr"
-                        value={newDurationDays}
-                        onChange={(e) => setNewDurationDays(Math.max(1, Number(e.target.value) || 30))}
-                      />
-                    </label>
-
-                    <label className="f mp-act-field is-full">
-                      <span>كلمة مرور الدخول للحساب (اختياري)</span>
-                      <input
-                        type="password"
-                        dir="ltr"
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="8 خانات فأكثر (أرقام أو أحرف أو رموز)"
-                      />
-                    </label>
                   </div>
 
-                  <div className="mp-act-footer is-split">
-                    <label className="mp-act-check">
-                      <input
-                        type="checkbox"
-                        checked={newIsPaid}
-                        onChange={(e) => setNewIsPaid(e.target.checked)}
-                      />
-                      <span>اشتراك مدفوع</span>
-                    </label>
+                  <div className="mp-act-modal-foot-bar">
+                    <button
+                      type="button"
+                      className="btn s"
+                      onClick={() => resetAddModalForm()}
+                    >
+                      <Plus size={15} />
+                      <span>إضافة حساب آخر</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn p mp-act-submit"
+                      onClick={() => setShowAddModal(false)}
+                    >
+                      <span>إغلاق</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <form className="mp-add-acc-form" onSubmit={(e) => void handleAddPartnerSubmit(e)} noValidate>
+                  <div className="mp-act-modal-body" ref={addModalBodyRef}>
+                    {addError && (
+                      <div className="mp-act-error" role="alert">
+                        <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                        <span>{addError}</span>
+                      </div>
+                    )}
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <button type="button" className="btn s" onClick={() => setShowAddModal(false)}>
-                        إلغاء
-                      </button>
-                      <button type="submit" className="btn p mp-act-submit" disabled={isAdding}>
-                        {isAdding ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
-                        <span>حفظ وإضافة الحساب</span>
-                      </button>
+                    {/* Section 1: Account & Login Credentials */}
+                    <div className="mp-add-sec">
+                      <div className="mp-add-sec-title">
+                        <Shield size={14} />
+                        <span>1. بيانات الدخول والحساب</span>
+                      </div>
+
+                      {canCreateAdminRole && (
+                        <div className="mp-add-role-switch" role="radiogroup" aria-label="نوع الحساب">
+                          <button
+                            type="button"
+                            className={`mp-add-role-btn${newRole === 'partner' ? ' is-active' : ''}`}
+                            onClick={() => setNewRole('partner')}
+                          >
+                            <Building2 size={14} />
+                            <span>شريك (مطعم / متجر)</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={`mp-add-role-btn${newRole === 'admin' ? ' is-active' : ''}`}
+                            onClick={() => {
+                              setNewRole('admin');
+                              setNewAllowOtpOnly(false);
+                            }}
+                          >
+                            <Crown size={14} />
+                            <span>مدير نظام</span>
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="mp-act-form-grid">
+                        <label className="f mp-act-field">
+                          <span>رقم الهاتف (للدخول) *</span>
+                          <input
+                            type="tel"
+                            dir="ltr"
+                            value={newPhone}
+                            onChange={(e) => {
+                              setNewPhone(e.target.value);
+                              if (addError) setAddError('');
+                            }}
+                            placeholder="07701234567"
+                            autoComplete="off"
+                            required
+                          />
+                          {duplicatePhoneMatch && (
+                            <small className="mp-add-field-err">
+                              مسجل مسبقاً: {duplicatePhoneMatch.projectName || duplicatePhoneMatch.name}
+                            </small>
+                          )}
+                        </label>
+
+                        <label className="f mp-act-field">
+                          <span>اسم المسؤول / المالك</span>
+                          <input
+                            type="text"
+                            value={newOwnerName}
+                            onChange={(e) => setNewOwnerName(e.target.value)}
+                            placeholder="اختياري (يأخذ اسم المشروع تلقائياً)"
+                          />
+                        </label>
+
+                        <label className="f mp-act-field is-full">
+                          <span>البريد الإلكتروني (اختياري)</span>
+                          <input
+                            type="email"
+                            dir="ltr"
+                            value={newEmail}
+                            onChange={(e) => setNewEmail(e.target.value)}
+                            placeholder="owner@example.com"
+                            autoComplete="off"
+                          />
+                          {duplicateEmailMatch && (
+                            <small className="mp-add-field-err">البريد الإلكتروني مستخدم مسبقاً</small>
+                          )}
+                        </label>
+
+                        <div className="f mp-act-field is-full">
+                          <div className="mp-add-pw-head">
+                            <span>
+                              كلمة مرور الدخول {newRole === 'admin' || !newAllowOtpOnly ? '*' : '(اختياري)'}
+                            </span>
+                            {newRole === 'partner' && (
+                              <label className="mp-add-inline-opt">
+                                <input
+                                  type="checkbox"
+                                  checked={newAllowOtpOnly}
+                                  onChange={(e) => setNewAllowOtpOnly(e.target.checked)}
+                                />
+                                <span>بدون كلمة مرور (تيليجرام فقط)</span>
+                              </label>
+                            )}
+                          </div>
+
+                          {(!newAllowOtpOnly || newRole === 'admin') && (
+                            <>
+                              <div className="mp-add-pw-wrap">
+                                <input
+                                  type={showNewPassword ? 'text' : 'password'}
+                                  dir="ltr"
+                                  value={newPassword}
+                                  onChange={(e) => {
+                                    setNewPassword(e.target.value);
+                                    if (addError) setAddError('');
+                                  }}
+                                  placeholder="••••••••"
+                                  autoComplete="new-password"
+                                />
+                                <button
+                                  type="button"
+                                  className="mp-add-pw-icon-btn"
+                                  onClick={() => setShowNewPassword((p) => !p)}
+                                  title={showNewPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                                  aria-label={showNewPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                                >
+                                  {showNewPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="mp-add-pw-gen-btn"
+                                  onClick={() => {
+                                    setNewPassword(generateStrongPassword(10));
+                                    setShowNewPassword(true);
+                                    if (addError) setAddError('');
+                                  }}
+                                  title="توليد كلمة مرور قوية"
+                                >
+                                  <Wand2 size={13} />
+                                  <span>توليد</span>
+                                </button>
+                              </div>
+                              <small
+                                className={
+                                  newPassword.trim().length >= 8 ? 'mp-add-field-ok' : 'mp-add-field-hint'
+                                }
+                              >
+                                {newPassword.trim().length >= 8
+                                  ? 'كلمة المرور صالحة وجاهزة لتسجيل الدخول ✓'
+                                  : `الحد الأدنى 8 خانات (${newPassword.trim().length}/8)`}
+                              </small>
+                            </>
+                          )}
+                        </div>
+                      </div>
                     </div>
+
+                    {/* Section 2: Project & Menu Details (only for partner) */}
+                    {newRole === 'partner' && (
+                      <div className="mp-add-sec">
+                        <div className="mp-add-sec-title">
+                          <Building2 size={14} />
+                          <span>2. بيانات المشروع والمنيو</span>
+                        </div>
+
+                        <div className="mp-act-form-grid">
+                          <label className="f mp-act-field is-full">
+                            <span>اسم المشروع (المطعم / المتجر) *</span>
+                            <input
+                              type="text"
+                              value={newProjectName}
+                              onChange={(e) => {
+                                setNewProjectName(e.target.value);
+                                if (addError) setAddError('');
+                              }}
+                              placeholder="مثال: مطعم البركة"
+                              required
+                            />
+                          </label>
+
+                          <div className="f mp-act-field">
+                            <span>نوع المشروع</span>
+                            <AppSelect
+                              title="نوع المشروع"
+                              value={newProjectType}
+                              onChange={(val) => setNewProjectType(val)}
+                              options={PROJECT_TYPE_OPTIONS.map((opt) => ({
+                                value: opt.value,
+                                label: opt.label,
+                              }))}
+                            />
+                          </div>
+
+                          <div className="f mp-act-field">
+                            <span>العملة</span>
+                            <AppSelect
+                              title="العملة"
+                              value={newCurrency}
+                              onChange={(val) => setNewCurrency(val)}
+                              options={CURRENCY_OPTIONS}
+                            />
+                          </div>
+
+                          <label className="f mp-act-field is-full">
+                            <span>رابط المنيو المخصص (اختياري)</span>
+                            <div className="mp-add-slug-wrap" dir="ltr">
+                              <span className="mp-add-slug-prefix">
+                                <Link2 size={13} />
+                                <span>/</span>
+                              </span>
+                              <input
+                                type="text"
+                                dir="ltr"
+                                value={newCustomSlug}
+                                onChange={(e) => setNewCustomSlug(e.target.value)}
+                                placeholder="my-menu (يُولَّد تلقائياً إذا تُرك فارغاً)"
+                              />
+                            </div>
+                            {newCustomSlug.trim() && (
+                              <small
+                                className={
+                                  duplicateSlugMatch || normalizedCustomSlug.length < 3
+                                    ? 'mp-add-field-err'
+                                    : 'mp-add-field-ok'
+                                }
+                              >
+                                {normalizedCustomSlug.length < 3
+                                  ? 'أدخل 3 أحرف إنجليزية أو أرقام على الأقل'
+                                  : duplicateSlugMatch
+                                  ? `الرابط /${normalizedCustomSlug} مستخدم مسبقاً`
+                                  : `الرابط /${normalizedCustomSlug} متاح ✓`}
+                              </small>
+                            )}
+                          </label>
+
+                          <label className="f mp-act-field">
+                            <span>العنوان / المنطقة (اختياري)</span>
+                            <input
+                              type="text"
+                              value={newAddress}
+                              onChange={(e) => setNewAddress(e.target.value)}
+                              placeholder="بغداد - المنصور"
+                            />
+                          </label>
+
+                          <label className="f mp-act-field">
+                            <span>واتساب الطلبات (اختياري)</span>
+                            <input
+                              type="tel"
+                              dir="ltr"
+                              value={newWhatsapp}
+                              onChange={(e) => setNewWhatsapp(e.target.value)}
+                              placeholder="نفس رقم الهاتف أو رقم آخر"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Section 3: Plan, Duration & Status */}
+                    <div className="mp-add-sec">
+                      <div className="mp-add-sec-title">
+                        <BadgeCheck size={14} />
+                        <span>
+                          {newRole === 'partner' ? '3. الباقة والاشتراك والحالة' : '2. حالة الحساب'}
+                        </span>
+                      </div>
+
+                      {newRole === 'partner' && (
+                        <div className="mp-act-form-grid" style={{ marginBottom: '10px' }}>
+                          <div className="f mp-act-field">
+                            <span>الباقة</span>
+                            <AppSelect
+                              title="الباقة"
+                              value={newPlanId}
+                              onChange={(val) => {
+                                setNewPlanId(val);
+                                const pl = plans.find((x) => x.id === val || x.n === val);
+                                if (pl) setNewIsPaid(Number(pl.pr || 0) > 0);
+                              }}
+                              options={plans.map((pl) => ({
+                                value: pl.id,
+                                label: pl.n,
+                                hint: Number(pl.pr || 0) > 0 ? `${formatNumber(pl.pr)} د.ع` : 'مجانية',
+                              }))}
+                            />
+                          </div>
+
+                          <label className="f mp-act-field">
+                            <span>مدة الباقة (أيام)</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={3650}
+                              dir="ltr"
+                              value={newDurationDays}
+                              onChange={(e) =>
+                                setNewDurationDays(Math.max(1, Math.min(3650, Number(e.target.value) || 30)))
+                              }
+                            />
+                          </label>
+
+                          <div className="mp-act-field is-full">
+                            <div className="mp-act-presets">
+                              {DURATION_PRESETS.map((preset) => (
+                                <button
+                                  key={preset.days}
+                                  type="button"
+                                  className={`mp-act-preset-btn${newDurationDays === preset.days ? ' is-active' : ''}`}
+                                  onClick={() => setNewDurationDays(preset.days)}
+                                >
+                                  {preset.label}
+                                </button>
+                              ))}
+                            </div>
+                            <small className="mp-add-field-hint" style={{ marginTop: '4px' }}>
+                              تاريخ الانتهاء المتوقع:{' '}
+                              <b dir="ltr" className="tabular-nums">
+                                {computeFutureIsoDate(newDurationDays)}
+                              </b>
+                            </small>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="mp-add-toggles">
+                        {newRole === 'partner' && (
+                          <>
+                            <div className="mp-add-toggle-row">
+                              <div>
+                                <b>اشتراك مدفوع</b>
+                                <span>يفعّل المزايا الكاملة والنطاق الفرعي للباقة</span>
+                              </div>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={newIsPaid}
+                                onClick={() => setNewIsPaid((p) => !p)}
+                                className={`ios-switch ${newIsPaid ? 'on' : 'off'}`}
+                              >
+                                <span className="ios-switch-thumb" />
+                              </button>
+                            </div>
+
+                            <div className="mp-add-toggle-row">
+                              <div>
+                                <b>توثيق الشريك (العلامة الخضراء)</b>
+                                <span>إظهار شارة التوثيق بجانب اسم المشروع</span>
+                              </div>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={newVerifiedPartner}
+                                onClick={() => setNewVerifiedPartner((p) => !p)}
+                                className={`ios-switch ${newVerifiedPartner ? 'on' : 'off'}`}
+                              >
+                                <span className="ios-switch-thumb" />
+                              </button>
+                            </div>
+                          </>
+                        )}
+
+                        <div className="mp-add-toggle-row">
+                          <div>
+                            <b>تفعيل الحساب فوراً</b>
+                            <span>يسمح بتسجيل الدخول وعرض المنيو مباشرة بعد الإنشاء</span>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={newActiveImmediately}
+                            onClick={() => setNewActiveImmediately((p) => !p)}
+                            className={`ios-switch ${newActiveImmediately ? 'on' : 'off'}`}
+                          >
+                            <span className="ios-switch-thumb" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mp-act-modal-foot-bar">
+                    <button type="button" className="btn s" onClick={() => setShowAddModal(false)}>
+                      إلغاء
+                    </button>
+                    <button type="submit" className="btn p mp-act-submit" disabled={isAdding}>
+                      {isAdding ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
+                      <span>
+                        {newRole === 'admin' ? 'إنشاء حساب الإدارة' : 'حفظ وإضافة الحساب'}
+                      </span>
+                    </button>
                   </div>
                 </form>
-              </div>
+              )}
             </div>
           </div>,
           document.body
@@ -1440,10 +2048,7 @@ export const UnifiedPartnersAccountsSection: React.FC<UnifiedPartnersAccountsSec
               type="button"
               className="btn s p mp-acc-add-btn"
               onClick={() => {
-                setNewPlanId(plans[0]?.id || 'starter');
-                setNewDurationDays(30);
-                setNewIsPaid(true);
-                setAddError('');
+                resetAddModalForm();
                 setShowAddModal(true);
               }}
             >

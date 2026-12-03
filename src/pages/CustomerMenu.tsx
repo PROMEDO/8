@@ -1604,7 +1604,6 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
         '.pm-t1-mobile-tabs',
         '.pm-t2-pill-dock-wrap',
         '.mp-bg-bottom-nav',
-        '.toast',
       ];
       let maxOccupied = 0;
       const vh = window.innerHeight || document.documentElement.clientHeight || 0;
@@ -1635,7 +1634,7 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
       ro.disconnect();
       document
         .querySelectorAll<HTMLElement>(
-          '.pm-floating-dock, .pm-t1-mobile-tabs, .pm-t2-pill-dock-wrap, .mp-bg-bottom-nav, .toast'
+          '.pm-floating-dock, .pm-t1-mobile-tabs, .pm-t2-pill-dock-wrap, .mp-bg-bottom-nav'
         )
         .forEach((el) => ro.observe(el));
     };
@@ -10462,29 +10461,12 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
                       <GitBranch size={20} />
                     </div>
                   )}
-                  <div style={{ minWidth: 0 }}>
-                    {rawMainBranch?.n && (
-                      <div
-                        style={{
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          color: modalMuted,
-                          marginBottom: '2px',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {rawMainBranch.n}
-                      </div>
-                    )}
-                    <h3
-                      id="mandatory-branch-picker-title"
-                      style={{ margin: 0, fontSize: '20px', fontWeight: 900, color: modalInk }}
-                    >
-                      اختر الفرع
-                    </h3>
-                  </div>
+                  <h3
+                    id="mandatory-branch-picker-title"
+                    style={{ margin: 0, fontSize: '20px', fontWeight: 900, color: modalInk }}
+                  >
+                    اختر الفرع
+                  </h3>
                 </div>
 
                 {hasChosenBranch && (
@@ -10510,18 +10492,6 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
                 )}
               </div>
 
-              <p
-                style={{
-                  margin: '0 0 14px',
-                  fontSize: '13.5px',
-                  lineHeight: 1.5,
-                  color: modalMuted,
-                  fontWeight: 600,
-                }}
-              >
-                يرجى اختيار الفرع للمتابعة وعرض قائمته والطلب منه مباشرة.
-              </p>
-
               <div
                 style={{
                   display: 'flex',
@@ -10535,8 +10505,6 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
                 {allFamilyBranches.map((branch) => {
                   const isSelected = hasChosenBranch && branch.id === effectiveRestaurantId;
                   const branchTitle = (branch.branchName || '').trim() || branch.n;
-                  const branchAddr = (branch.addr || '').trim();
-                  const branchOpen = isRestaurantOpenNow(branch);
                   return (
                     <button
                       key={branch.id}
@@ -10558,61 +10526,19 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
                         WebkitTapHighlightColor: 'transparent',
                       }}
                     >
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div
-                          style={{
-                            fontSize: '17px',
-                            fontWeight: 900,
-                            lineHeight: 1.35,
-                            color: modalInk,
-                            wordBreak: 'break-word',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                          }}
-                        >
-                          <span>{branchTitle}</span>
-                          {isSelected && <Check size={16} style={{ color: modalBrand, flexShrink: 0 }} />}
-                        </div>
-                        {branchAddr && (
-                          <div
-                            style={{
-                              marginTop: '4px',
-                              fontSize: '12.5px',
-                              fontWeight: 600,
-                              color: modalMuted,
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                            }}
-                          >
-                            <MapPin size={12} style={{ flexShrink: 0 }} />
-                            <span
-                              style={{
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {branchAddr}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
                       <span
                         style={{
-                          fontSize: '12px',
-                          fontWeight: 800,
-                          padding: '5px 11px',
-                          borderRadius: '10px',
-                          flexShrink: 0,
-                          backgroundColor: branchOpen ? 'rgba(16, 185, 129, 0.16)' : 'rgba(239, 68, 68, 0.16)',
-                          color: branchOpen ? '#10b981' : '#ef4444',
+                          fontSize: '17px',
+                          fontWeight: 900,
+                          lineHeight: 1.35,
+                          color: modalInk,
+                          wordBreak: 'break-word',
                         }}
                       >
-                        {branchOpen ? 'مفتوح' : 'مغلق'}
+                        {branchTitle}
                       </span>
+
+                      {isSelected && <Check size={17} style={{ color: modalBrand, flexShrink: 0 }} />}
                     </button>
                   );
                 })}

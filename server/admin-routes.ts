@@ -1084,28 +1084,158 @@ export function createAdminRouter(): Router {
     res.setHeader('Cache-Control', 'no-store');
     try {
       const body = (req.body || {}) as Record<string, unknown>;
-      const projectName = String(body.projectName || body.name || '').trim();
-      const ownerName = String(body.ownerName || projectName || '').trim();
-      const phone = String(body.phone || '').trim();
+      const requestedRole: 'partner' | 'admin' = body.role === 'admin' ? 'admin' : 'partner';
+      if (requestedRole === 'admin' && req.authSession?.staffId) {
+        return res.status(403).json({
+          success: false,
+          error: 'فقط مالك المنصة يمكنه إنشاء حساب مدير نظام جديد',
+        });
+      }
+
+      const phone = String(body.phone || '').trim().slice(0, 40);
+      const email = String(body.email || '').trim().toLowerCase().slice(0, 120);
+      const projectName = String(body.projectName || body.name || '').trim().slice(0, 120);
+      const ownerName = String(body.ownerName || projectName || '').trim().slice(0, 120);
       const projectType = String(body.projectType || 'restaurant').trim() || 'restaurant';
       const planId = String(body.planId || '').trim();
       const requestedPlanName = String(body.planName || '').trim();
-      const durationDays = Math.max(1, Number(body.durationDays) || 30);
+      const durationDays = Math.max(1, Math.min(3650, Number(body.durationDays) || 30));
       const isPaidOverride = body.isPaid;
       const password = String(body.password || '').trim();
+      const rawSlug = String(body.slug || '').trim();
+      const currency = String(body.currency || '').trim().slice(0, 20);
+      const address = String(body.address || '').trim().slice(0, 240);
+      const whatsapp = String(body.whatsapp || '').trim().slice(0, 40);
+      const verifiedPartner = Boolean(body.verifiedPartner);
+      const isActive = body.active !== false;
 
-      if (!projectName) {
+      const phoneDigits = phone.replace(/\D/g, '');
+      if (!phone || phoneDigits.length < 7) {
+        return res.status(400).json({ success: false, error: 'يرجى إدخال رقم هاتف صحيح للحساب' });
+      }
+      if (isPrimaryPlatformOwnerPhone(phone) || isCapBurgerAdminPhone(phone)) {
+        return res.status(409).json({
+          success: false,
+          error: 'هذا الرقم محجوز لحساب إداري محمي في المنصة ولا يمكن استخدامه.',
+        });
+      }
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ success: false, error: 'صيغة البريد الإلكتروني غير صحيحة' });
+      }
+      if (requestedRole === 'partner' && !projectName) {
         return res.status(400).json({ success: false, error: 'اسم المشروع أو المطعم مطلوب' });
       }
+      if (requestedRole === 'admin' && password.length < 8) {
+        return res.status(400).json({
+          success: false,
+          error: 'حساب الإدارة يتطلب كلمة مرور من 8 خانات على الأقل',
+        });
+      }
       if (password && password.length < 8) {
-        return res.status(400).json({ success: false, error: 'كلمة المرور يجب أن تكون 8 خانات على الأقل (أرقام أو أحرف أو رموز)' });
+        return res.status(400).json({
+          success: false,
+          error: 'كلمة المرور يجب أن تكون 8 خانات على الأقل (أرقام أو أحرف أو رموز)',
+        });
       }
 
-      const [plansRes, restaurantsRes, subRules] = await Promise.all([
+      const dbGuard = await checkMysqlWriteReady();
+      if (!dbGuard.ok) {
+        return res.status(dbGuard.status).json({ success: false, error: dbGuard.error });
+      }
+
+      const [accountsRes, plansRes, restaurantsRes, subRules, telegramUsers] = await Promise.all([
+        readPrefixFromStore<StoredAccountRecord>('accounts/', { force: true }),
         readPrefixFromStore<StoredPlanSettingsRecord>('settings/plans'),
-        readPrefixFromStore<StoredRestaurantRecord>('restaurants/'),
+        readPrefixFromStore<StoredRestaurantRecord>('restaurants/', { force: true }),
         getSubdomainRulesFromStore(),
+        listTelegramUsers(false),
       ]);
+
+      // Prevent duplicate phone / email accounts across accounts/* and restaurants/*
+      for (const acc of accountsRes.items) {
+        const candidates = [acc.phone, acc.ph, acc.projectPhone, acc.em, acc.username, acc.e, acc.u]
+          .filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+        if (
+          candidates.some((c) => matchesPhoneCandidates(c, phone)) ||
+          (email && candidates.some((c) => c.toLowerCase() === email))
+        ) {
+          return res.status(409).json({
+            success: false,
+            error: 'يوجد حساب مسجل مسبقاً بنفس رقم الهاتف أو البريد الإلكتروني.',
+          });
+        }
+      }
+      for (const restRec of restaurantsRes.items) {
+        const rPhone = String(restRec.ph || '').trim();
+        if (rPhone && matchesPhoneCandidates(rPhone, phone)) {
+          return res.status(409).json({
+            success: false,
+            error: 'رقم الهاتف مرتبط مسبقاً بمشروع مسجل في المنصة.',
+          });
+        }
+      }
+
+      const nowIso = todayIsoDate();
+      const pwHash = password ? hashPasswordScrypt(password) : undefined;
+      const phoneKeySet = normalizePhoneMatchSet(phone);
+      const hasTelegramMatch = telegramUsers.some((tg) =>
+        Array.from(normalizePhoneMatchSet(tg.normalizedPhone || tg.phone)).some((k) => phoneKeySet.has(k))
+      );
+
+      // Admin account creation path (no store/restaurant needed)
+      if (requestedRole === 'admin') {
+        const accId = generateUid('acc_');
+        const resolvedName = ownerName || projectName || 'مدير النظام';
+        const accPayload: StoredAccountRecord & { id: string } = {
+          id: accId,
+          n: resolvedName,
+          u: phone,
+          username: phone,
+          phone,
+          ph: phone,
+          em: email || phone,
+          e: email || phone,
+          roleTitle: 'مدير النظام',
+          r: 'admin',
+          role: 'admin',
+          admin: true,
+          active: isActive,
+          isActive,
+          ...(hasTelegramMatch ? { telegramVerified: true } : {}),
+          at: nowIso,
+          created: nowIso,
+          updatedAt: new Date().toISOString(),
+          ...(pwHash ? { pw: pwHash, passwordHash: pwHash } : {}),
+        };
+        const saveAcc = await upsertRecordInStore(`accounts/${accId}`, accPayload);
+        if (!saveAcc.ok || (dbGuard.configured && !saveAcc.persisted)) {
+          return res.status(getAdminDbErrorStatus(saveAcc.error)).json({
+            success: false,
+            error: saveAcc.error || getLastMysqlError() || 'تعذر حفظ حساب الإدارة في قاعدة البيانات',
+          });
+        }
+
+        await recordChangeLog({
+          action: 'إنشاء حساب إداري جديد',
+          entityType: 'accounts',
+          entityId: accId,
+          actor: String(req.authSession?.phone || req.authSession?.email || 'المدير'),
+          details: `إنشاء حساب مدير نظام: ${resolvedName} (${phone})`,
+          ip: req.ip || req.socket.remoteAddress || undefined,
+          type: 'auth',
+        }).catch(() => {});
+
+        const { accounts } = buildAdminAccountsView([accPayload], [], telegramUsers);
+        return res.status(201).json({
+          success: true,
+          account: accounts[0],
+          restaurant: null,
+          persisted: saveAcc.persisted,
+          source: saveAcc.source,
+        });
+      }
+
+      // Partner account + restaurant creation path
       const plansList = plansRes.items[0]?.list || [];
       const matchedPlan = plansList.find(
         (pl) => (planId && pl.id === planId) || (requestedPlanName && pl.n === requestedPlanName)
@@ -1121,44 +1251,88 @@ export function createAdminRouter(): Router {
           : true;
 
       const takenSlugs = collectTakenMenuSlugs(restaurantsRes.items);
-      const requestedSlug = sanitizeSubdomainValue(String(body.slug || ''));
-      const canUseCustomSlug =
-        resolvedIsPaid &&
-        requestedSlug.length >= 3 &&
-        !SYSTEM_RESERVED_SUBDOMAINS.has(requestedSlug) &&
-        !takenSlugs.has(requestedSlug);
-      const finalSlug = canUseCustomSlug ? requestedSlug : generateUniqueMenuCode(takenSlugs);
+      let finalSlug = '';
+      if (rawSlug) {
+        const cleanSlug = sanitizeSubdomainValue(rawSlug);
+        if (!cleanSlug || cleanSlug.length < 3) {
+          return res.status(400).json({
+            success: false,
+            error: 'معرّف الرابط المخصص يجب أن يتكون من 3 أحرف أو أرقام إنجليزية على الأقل',
+          });
+        }
+        if (SYSTEM_RESERVED_SUBDOMAINS.has(cleanSlug) || subRules.blockedKeywords.includes(cleanSlug)) {
+          return res.status(400).json({
+            success: false,
+            error: `الاسم "${cleanSlug}" محجوز للنظام، اختر رابطاً مختلفاً.`,
+          });
+        }
+        if (takenSlugs.has(cleanSlug)) {
+          return res.status(409).json({
+            success: false,
+            error: `الرابط "${cleanSlug}" مستخدم لحساب آخر، اختر رابطاً مختلفاً.`,
+          });
+        }
+        finalSlug = cleanSlug;
+      } else {
+        finalSlug = generateUniqueMenuCode(takenSlugs);
+      }
 
+      const isStoreType = projectType === 'store' || projectType === 'market';
       const rid = generateUid('r_');
       const expiry = addDaysFromDate(durationDays);
       const newRest: StoredRestaurantRecord & { id: string } = {
         id: rid,
         n: projectName,
-        ow: ownerName,
+        ow: ownerName || projectName,
         ph: phone,
         projectType,
         p: resolvedPlanName,
         planId: resolvedPlanId,
         e: expiry,
-        a: 1,
+        a: isActive ? 1 : 0,
         o: 0,
         v: 0,
         done: 1,
         lay: 'list',
         themeMode: 'light',
-        themePreset: 'clean-light',
-        color: '#059669',
+        themePreset: isStoreType ? 'estore' : 'clean-light',
+        color: isStoreType ? '#f15a29' : '#059669',
+        currency: currency || 'د.ع',
+        ...(address ? { addr: address } : {}),
+        ...(whatsapp ? { wh: whatsapp, social: { whatsapp } } : {}),
         h: { m: '24' },
         isPaid: resolvedIsPaid,
+        verifiedPartner,
         slug: finalSlug,
         subdomain: resolvedIsPaid && subRules.enabled ? finalSlug : '',
-        createdAt: todayIsoDate(),
+        createdAt: nowIso,
       };
 
-      const dbGuard = await checkMysqlWriteReady();
-      if (!dbGuard.ok) {
-        return res.status(dbGuard.status).json({ success: false, error: dbGuard.error });
-      }
+      const accId = generateUid('acc_');
+      const accPayload: StoredAccountRecord & { id: string } = {
+        id: accId,
+        n: ownerName || projectName,
+        u: phone,
+        username: phone,
+        phone,
+        ph: phone,
+        em: email || phone,
+        e: email || phone,
+        projectName,
+        projectType,
+        rid,
+        r: 'partner',
+        role: 'partner',
+        admin: false,
+        active: isActive,
+        isActive,
+        verifiedPartner,
+        ...(hasTelegramMatch ? { telegramVerified: true } : {}),
+        at: nowIso,
+        created: nowIso,
+        updatedAt: new Date().toISOString(),
+        ...(pwHash ? { pw: pwHash, passwordHash: pwHash } : {}),
+      };
 
       const saveRest = await upsertRecordInStore(`restaurants/${rid}`, newRest);
       if (!saveRest.ok || (dbGuard.configured && !saveRest.persisted)) {
@@ -1168,55 +1342,41 @@ export function createAdminRouter(): Router {
         });
       }
 
-      let createdAccount: (StoredAccountRecord & { id: string }) | null = null;
-      if (phone) {
-        const accId = generateUid('acc_');
-        const pwHash = password ? hashCredential(phone, password) : undefined;
-        const accPayload: StoredAccountRecord & { id: string } = {
-          id: accId,
-          n: ownerName,
-          u: phone,
-          e: phone,
-          phone,
-          ph: phone,
-          projectName,
-          projectType,
-          rid,
-          r: 'partner',
-          role: 'partner',
-          admin: false,
-          active: true,
-          isActive: true,
-          at: todayIsoDate(),
-          created: todayIsoDate(),
-          ...(pwHash ? { pw: pwHash, passwordHash: pwHash, username: phone } : {}),
-        };
-        const saveAcc = await upsertRecordInStore(`accounts/${accId}`, accPayload);
-        if (!saveAcc.ok || (dbGuard.configured && !saveAcc.persisted)) {
-          await deleteRecordPhysicallyFromStore(`restaurants/${rid}`).catch(() => {});
-          return res.status(getAdminDbErrorStatus(saveAcc.error)).json({
-            success: false,
-            error: saveAcc.error || getLastMysqlError() || 'تعذر حفظ حساب الشريك في قاعدة البيانات',
-          });
-        }
-        createdAccount = accPayload;
+      const saveAcc = await upsertRecordInStore(`accounts/${accId}`, accPayload);
+      if (!saveAcc.ok || (dbGuard.configured && !saveAcc.persisted)) {
+        await deleteRecordPhysicallyFromStore(`restaurants/${rid}`).catch(() => {});
+        return res.status(getAdminDbErrorStatus(saveAcc.error)).json({
+          success: false,
+          error: saveAcc.error || getLastMysqlError() || 'تعذر حفظ حساب الشريك في قاعدة البيانات',
+        });
       }
 
-      const telegramUsers = await listTelegramUsers(false);
-      const { accounts } = buildAdminAccountsView(
-        createdAccount ? [createdAccount] : [],
-        [newRest],
-        telegramUsers
-      );
+      await recordChangeLog({
+        action: 'إضافة حساب ومشروع شريك',
+        entityType: 'accounts',
+        entityId: accId,
+        actor: String(req.authSession?.phone || req.authSession?.email || 'المدير'),
+        details: `${projectName} · ${resolvedPlanName} (${durationDays} يوم) · /${finalSlug}`,
+        ip: req.ip || req.socket.remoteAddress || undefined,
+        type: 'restaurant',
+      }).catch(() => {});
+
+      const { accounts } = buildAdminAccountsView([accPayload], [newRest], telegramUsers);
 
       return res.status(201).json({
         success: true,
         account: accounts[0],
-        persisted: saveRest.persisted,
-        source: saveRest.source,
+        restaurant: {
+          id: rid,
+          slug: finalSlug,
+          subdomain: newRest.subdomain,
+          n: projectName,
+        },
+        persisted: saveRest.persisted && saveAcc.persisted,
+        source: saveAcc.source,
       });
     } catch (err: unknown) {
-      const msg = formatStoreError(err) || 'فشل في إضافة الشريك';
+      const msg = formatStoreError(err) || 'فشل في إضافة الحساب';
       return res.status(getAdminDbErrorStatus(err)).json({ success: false, error: msg });
     }
   });

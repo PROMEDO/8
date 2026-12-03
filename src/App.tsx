@@ -161,26 +161,74 @@ export default function App() {
   const [subdomainRestaurantId, setSubdomainRestaurantId] = useState<string | null>(() => {
     return window.__MENUPLUS_SUBDOMAIN__?.restaurantId || null;
   });
-  const [toastState, setToastState] = useState<{ id: number; text: string; isError: boolean } | null>(null);
+  const [toastState, setToastState] = useState<{
+    id: number;
+    text: string;
+    isError: boolean;
+    topOffset: number | null;
+  } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const [dataVersion, setDataVersion] = useState<number>(0);
 
-  const showToast = useCallback((msg: string) => {
-    const cleanText = String(msg || '').replace(/\s*[✓✔️]+\s*$/g, '').trim();
-    if (!cleanText) return;
-    const isError = /🔒|تعذر|يرجى|ليست|ليس لديك|وصلت|يتجاوز|مستخدم بالفعل|يجب إكمال|توجد مشكلة|غير متاح|Unable|Error|Please|Invalid|Required|Forbidden|Limit|Already|Incomplete|Unavailable|نەتوانرا|تکایە|هەڵە|ڕێگەپێنەدراو|پڕنەکراوە|ناگونجێت/i.test(cleanText);
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = null;
+  const computeToastTopOffset = useCallback((): number | null => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+    const modalSelectors = [
+      '[role="dialog"][aria-modal="true"]',
+      '.ajax-backdrop',
+      '.modal-backdrop',
+      '.mp-modal-backdrop',
+      '.mp-order-modal-overlay',
+      '.mp-addon-modal-overlay',
+      '.mp-act-backdrop',
+    ].join(', ');
+    const modals = document.querySelectorAll<HTMLElement>(modalSelectors);
+    for (let i = 0; i < modals.length; i += 1) {
+      const m = modals[i];
+      if (m.closest('[aria-hidden="true"]')) continue;
+      const style = window.getComputedStyle(m);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
+      if (m.getClientRects().length > 0) {
+        return null;
+      }
     }
-    const toastId = Date.now();
-    setToastState({ id: toastId, text: cleanText, isError });
-    const durationMs = /طلب جديد|طلبات جديدة/.test(cleanText) ? 4500 : 3000;
-    toastTimerRef.current = window.setTimeout(() => {
-      toastTimerRef.current = null;
-      setToastState((cur) => (cur && cur.id === toastId ? null : cur));
-    }, durationMs);
+
+    const headers = document.querySelectorAll<HTMLElement>(
+      '.app-topbar, .pm-topbar, .ios-notes-topbar, header.nav'
+    );
+    let clearBottom = 0;
+    for (let i = 0; i < headers.length; i += 1) {
+      const h = headers[i];
+      const style = window.getComputedStyle(h);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
+      const rect = h.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 16) continue;
+      if (rect.top >= -8 && rect.top <= 40 && rect.bottom > 24 && rect.bottom <= 110) {
+        if (rect.bottom > clearBottom) clearBottom = rect.bottom;
+      }
+    }
+    return clearBottom > 0 ? Math.ceil(clearBottom + 8) : null;
   }, []);
+
+  const showToast = useCallback(
+    (msg: string) => {
+      const cleanText = String(msg || '').replace(/\s*[✓✔️]+\s*$/g, '').trim();
+      if (!cleanText) return;
+      const isError = /🔒|تعذر|يرجى|ليست|ليس لديك|وصلت|يتجاوز|مستخدم بالفعل|يجب إكمال|توجد مشكلة|غير متاح|Unable|Error|Please|Invalid|Required|Forbidden|Limit|Already|Incomplete|Unavailable|نەتوانرا|تکایە|هەڵە|ڕێگەپێنەدراو|پڕنەکراوە|ناگونجێت/i.test(cleanText);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      const toastId = Date.now();
+      const topOffset = computeToastTopOffset();
+      setToastState({ id: toastId, text: cleanText, isError, topOffset });
+      const durationMs = /طلب جديد|طلبات جديدة/.test(cleanText) ? 4500 : 3000;
+      toastTimerRef.current = window.setTimeout(() => {
+        toastTimerRef.current = null;
+        setToastState((cur) => (cur && cur.id === toastId ? null : cur));
+      }, durationMs);
+    },
+    [computeToastTopOffset]
+  );
 
   useEffect(() => {
     return () => {
@@ -1072,7 +1120,8 @@ export default function App() {
       {toastState && (
         <div
           key={toastState.id}
-          className={`toast${isStorefrontRoute ? ' is-top' : ''}`}
+          className="toast is-top"
+          style={toastState.topOffset !== null ? { top: `${toastState.topOffset}px` } : undefined}
           dir="rtl"
           role="status"
           aria-live="polite"
