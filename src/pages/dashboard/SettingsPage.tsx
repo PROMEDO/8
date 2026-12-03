@@ -138,6 +138,9 @@ export const SettingsPage: React.FC = () => {
     audioBellEnabled,
     toggleAudioBell,
     testAudioBell,
+    pushSupported,
+    notificationPermission,
+    testDeviceNotification,
     restPhone,
     setRestPhone,
     restWa,
@@ -693,24 +696,53 @@ export const SettingsPage: React.FC = () => {
                     },
                   ].map((opt) => {
                     const OptIcon = opt.Icon;
+                    const showAppNotifTestBtn = opt.id === 'app' && pushSupported;
                     return (
                       <div key={opt.id} className="mp-set2-row">
                         <div className="mp-set2-row-meta">
                           <div className="mp-set2-mini-ico">
                             <OptIcon size={19} />
                           </div>
-                          <div className="mp-set2-row-label">{opt.title}</div>
+                          <div>
+                            <div className="mp-set2-row-label">{opt.title}</div>
+                            {opt.id === 'app' && (
+                              <div className="mp-set2-row-desc">
+                                إشعار فوري على المتصفح أو في شاشة إشعارات الهاتف عند تثبيت التطبيق
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={opt.active}
-                          aria-label={opt.title}
-                          onClick={() => toggleOrderDeliveryChannel(opt.id)}
-                          className={`ios-switch sm ${opt.active ? 'on' : 'off'}`}
-                        >
-                          <span className="ios-switch-thumb" />
-                        </button>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                          {showAppNotifTestBtn && (
+                            <button
+                              type="button"
+                              className="btn s"
+                              onClick={() => void testDeviceNotification()}
+                              title={notificationPermission === 'granted' ? 'إرسال إشعار تجريبي للجهاز' : 'تفعيل إشعارات الجهاز'}
+                              aria-label={notificationPermission === 'granted' ? 'اختبار إشعار الجهاز' : 'تفعيل إشعارات الجهاز'}
+                              style={{
+                                minHeight: '30px',
+                                padding: '4px 9px',
+                                fontSize: '11.5px',
+                                fontWeight: 800,
+                                borderRadius: '999px',
+                              }}
+                            >
+                              <Bell size={13} />
+                              <span>{notificationPermission === 'granted' ? 'اختبار' : 'تفعيل'}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={opt.active}
+                            aria-label={opt.title}
+                            onClick={() => toggleOrderDeliveryChannel(opt.id)}
+                            className={`ios-switch sm ${opt.active ? 'on' : 'off'}`}
+                          >
+                            <span className="ios-switch-thumb" />
+                          </button>
+                        </div>
                       </div>
                     );
                   })}

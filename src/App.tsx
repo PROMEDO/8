@@ -15,6 +15,7 @@ import {
   fetchDashboardBootstrapFast,
   fetchPublicHomeFast,
   fetchPublicMenuFast,
+  getCollection,
   getHome,
   getItem,
   getPlans,
@@ -40,6 +41,11 @@ import {
 } from './utils/router';
 import { detectClientSubdomain, sanitizeSlug } from './utils/businessDefaults';
 import { checkAndNotifyPendingOrders, unlockBellAudio } from './utils/orderBell';
+import {
+  getDashboardNotificationPermission,
+  isWebPushSupported,
+  syncDashboardPushSubscription,
+} from './utils/pwaPush';
 import { isRunningStandalone } from './hooks/usePWAInstall';
 import { OfflineIndicator } from './components/DashboardPWAInstallPrompt';
 import { trackPublicVisit } from './utils/visitorTracker';
@@ -669,10 +675,6 @@ export default function App() {
     : session?.admin && !session?.menuLoggedOut
     ? session.personalRid || ''
     : '';
-  const isStorefrontOrDashboardRoute =
-    route.page === 'menu' ||
-    route.page === 'dashboard' ||
-    Boolean(subdomainRestaurantId && route.page === 'home');
 
   useEffect(() => {
     const handleUnlock = () => unlockBellAudio();
@@ -689,23 +691,44 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!activeOwnerRid || !isStorefrontOrDashboardRoute) return;
+    if (!activeOwnerRid || route.page === 'dashboard') return;
     let active = true;
-    const isDash = route.page === 'dashboard';
     let lastWakeCheckAt = 0;
+
+    if (isWebPushSupported() && getDashboardNotificationPermission() === 'granted') {
+      void syncDashboardPushSubscription({ requestPermission: false });
+    }
+
+    const collectTargetRids = (): string[] => {
+      const ids = new Set<string>([activeOwnerRid]);
+      const allRests = getCollection<Restaurant>('restaurants');
+      for (const r of allRests) {
+        if (r && (r.id === activeOwnerRid || r.parentRid === activeOwnerRid)) {
+          ids.add(r.id);
+        }
+      }
+      if (Array.isArray(session?.allowedBranchIds)) {
+        for (const bid of session.allowedBranchIds) {
+          const clean = String(bid || '').trim();
+          if (clean) ids.add(clean);
+        }
+      }
+      return Array.from(ids);
+    };
 
     const evaluateNow = () => {
       if (!active || !initialSyncDoneRef.current) return;
-      checkAndNotifyPendingOrders(activeOwnerRid, showToast, { isDashboardRoute: isDash });
+      for (const targetRid of collectTargetRids()) {
+        checkAndNotifyPendingOrders(targetRid, showToast, { isDashboardRoute: false });
+      }
     };
 
-    const pollServerOrders = async (bypassTtl = false) => {
-      if (!active || document.visibilityState === 'hidden') return;
+    const pollServerOrders = async (forceFetch = false) => {
+      if (!active) return;
       try {
         const res = await fetchDashboardBootstrapFast({
           rid: activeOwnerRid,
-          onlyIfChanged: true,
-          ...(bypassTtl ? { bypassTtl: true } : {}),
+          ...(forceFetch ? { force: true } : { onlyIfChanged: true, bypassTtl: true }),
         });
         if (res.ok && active && mountedRef.current) {
           evaluateNow();
@@ -722,40 +745,54 @@ export default function App() {
     const handleWake = () => {
       if (document.visibilityState === 'hidden') return;
       const now = Date.now();
-      if (now - lastWakeCheckAt < 60_000) return;
+      if (now - lastWakeCheckAt < 15_000) return;
       lastWakeCheckAt = now;
       void pollServerOrders(true);
     };
 
-    // Immediate evaluation & initial server check
+    const handleSwPushMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'MENUPLUS_NEW_ORDER_PUSH') {
+        void pollServerOrders(true);
+      }
+    };
+
+    // Immediate evaluation & initial server check on any open page (PC or mobile)
     evaluateNow();
     void pollServerOrders(false);
 
-    // On storefront/menu routes, use lightweight SSE push instead of 4s polling (DashboardContext handles dashboard routes)
-    const unsubscribeRealtime = !isDash
-      ? subscribeServerRealtime({
-          scope: 'dashboard',
-          rid: activeOwnerRid,
-          onUpdate: () => {
-            if (active) void pollServerOrders(true);
-          },
-        })
-      : () => {};
+    const unsubscribeRealtime = subscribeServerRealtime({
+      scope: 'dashboard',
+      rid: activeOwnerRid,
+      onUpdate: () => {
+        if (active) void pollServerOrders(true);
+      },
+    });
+
+    const fallbackTimer = window.setInterval(() => {
+      void pollServerOrders(false);
+    }, 30_000);
 
     window.addEventListener('menuplus_db_updated', handleDbOrStorage);
     window.addEventListener('storage', handleDbOrStorage);
     window.addEventListener('focus', handleWake);
     document.addEventListener('visibilitychange', handleWake);
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwPushMessage);
+    }
 
     return () => {
       active = false;
       unsubscribeRealtime();
+      window.clearInterval(fallbackTimer);
       window.removeEventListener('menuplus_db_updated', handleDbOrStorage);
       window.removeEventListener('storage', handleDbOrStorage);
       window.removeEventListener('focus', handleWake);
       document.removeEventListener('visibilitychange', handleWake);
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwPushMessage);
+      }
     };
-  }, [activeOwnerRid, isStorefrontOrDashboardRoute, route.page, showToast]);
+  }, [activeOwnerRid, route.page, session?.allowedBranchIds, showToast]);
 
   useEffect(() => {
     const isLandingHome = !subdomainRestaurantId && route.page === 'home';
@@ -904,6 +941,30 @@ export default function App() {
     },
     [applyGuardedRoute, refreshData, setRouteIfChanged, showToast, subdomainRestaurantId]
   );
+
+  useEffect(() => {
+    const onOpenOrders = (event: Event) => {
+      const detail = (event as CustomEvent<{ rid?: string; url?: string }>).detail;
+      const targetUrl = detail?.url || '/dashboard/orders';
+      handleNavigate(targetUrl);
+    };
+    const onSwNavigate = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'MENUPLUS_NAVIGATE_ORDERS') {
+        const targetUrl = String(event.data.url || '/dashboard/orders').trim() || '/dashboard/orders';
+        handleNavigate(targetUrl);
+      }
+    };
+    window.addEventListener('menuplus_open_orders', onOpenOrders);
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwNavigate);
+    }
+    return () => {
+      window.removeEventListener('menuplus_open_orders', onOpenOrders);
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwNavigate);
+      }
+    };
+  }, [handleNavigate]);
 
   const handleLogout = useCallback(async (forceFull = false) => {
     const cur = getSession();

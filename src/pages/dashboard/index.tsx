@@ -255,10 +255,7 @@ const DashboardShell: React.FC = () => {
     : terms.isStore
     ? 'لوحة تحكم المتجر'
     : 'لوحة التحكم';
-  const activeBranchDisplayName =
-    activeRid === mainRid
-      ? mainRest.branchName?.trim() || mainRest.n
-      : rest.branchName?.trim() || rest.n;
+  const activeBranchDisplayName = (rest.n || mainRest.n || '').trim();
 
   const activeMenuSlugForUrl =
     getSlugForRestaurantId(activeRid) || sanitizeSlug(rest.slug || rest.subdomain || '');
@@ -477,8 +474,7 @@ const DashboardShell: React.FC = () => {
 
         {closeDrawer && (
           <DashboardSidebarInstallButton
-            restaurantName={mainRest.n}
-            branchName={activeRid !== mainRid ? rest.branchName || rest.n : undefined}
+            restaurantName={rest.n || mainRest.n}
             storageKeyId={activeRid}
             showToast={showToast}
             onAction={() => setDrawerOpen(false)}
@@ -764,8 +760,7 @@ const DashboardShell: React.FC = () => {
         </header>
 
         <DashboardPWAInstallBanner
-          restaurantName={mainRest.n}
-          branchName={activeRid !== mainRid ? rest.branchName || rest.n : undefined}
+          restaurantName={rest.n || mainRest.n}
           storageKeyId={activeRid}
           showToast={showToast}
         />

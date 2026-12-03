@@ -1,5 +1,5 @@
 /* @license SPDX-License-Identifier: Apache-2.0 */
-const CACHE_NAME = 'menuplus-shell-v7';
+const CACHE_NAME = 'menuplus-shell-v8';
 const SHELL_ASSETS = [
   '/manifest.webmanifest',
   '/assets/aistudio/icon_f95f5a07.png',
@@ -124,15 +124,17 @@ self.addEventListener('push', (event) => {
       }
 
       const targetRid = String(data.rid || '').trim();
-      const openDashboardClients = clientsList.filter(
-        (c) => dashboardClientState.has(c.id) || isDashboardClientUrl(c.url)
-      );
+      const visibleDashboardClients = clientsList.filter((c) => {
+        if (!dashboardClientState.has(c.id) && !isDashboardClientUrl(c.url)) return false;
+        const st = dashboardClientState.get(c.id);
+        return Boolean(st && st.visible === true);
+      });
 
-      if (openDashboardClients.length > 0 && targetRid) {
+      if (visibleDashboardClients.length > 0 && targetRid) {
         let hasMatchingBranchClient = false;
         let hasUnknownBranchClient = false;
 
-        for (const client of openDashboardClients) {
+        for (const client of visibleDashboardClients) {
           const state = dashboardClientState.get(client.id);
           const clientRid = (state && state.rid) || extractRidFromClientUrl(client.url);
           if (!clientRid) {
@@ -142,29 +144,36 @@ self.addEventListener('push', (event) => {
           }
         }
 
-        // If the dashboard is open and NONE of the open dashboard tabs are inside the branch
-        // that received this order, suppress both notification and sound.
+        // Only suppress when a VISIBLE dashboard window is actively open in a different branch.
+        // When the PWA/browser is minimized or screen is locked, always show the mobile notification.
         if (!hasMatchingBranchClient && !hasUnknownBranchClient) {
           return;
         }
       }
 
-      await self.registration.showNotification(data.title, {
-        body: data.body,
-        icon: '/pwa-192x192.png',
-        badge: '/pwa-192x192.png',
-        tag: data.tag || 'menuplus-new-order',
-        renotify: true,
-        requireInteraction: true,
-        vibrate: [220, 100, 220],
-        dir: 'rtl',
-        lang: 'ar',
-        data: {
-          url: data.url || '/dashboard/orders',
-          rid: targetRid,
-          orderId: data.orderId || '',
-        },
-      });
+      const notifTag = data.tag || 'menuplus-new-order';
+      const existingNotifs = notifTag.startsWith('menuplus-order-')
+        ? await self.registration.getNotifications({ tag: notifTag }).catch(() => [])
+        : [];
+
+      if (!existingNotifs || existingNotifs.length === 0) {
+        await self.registration.showNotification(data.title, {
+          body: data.body,
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: notifTag,
+          renotify: true,
+          requireInteraction: true,
+          vibrate: [220, 100, 220],
+          dir: 'rtl',
+          lang: 'ar',
+          data: {
+            url: data.url || '/dashboard/orders',
+            rid: targetRid,
+            orderId: data.orderId || '',
+          },
+        });
+      }
 
       for (const client of clientsList) {
         const state = dashboardClientState.get(client.id);
@@ -205,12 +214,14 @@ self.addEventListener('notificationclick', (event) => {
 
       if (preferredClient && 'focus' in preferredClient) {
         await preferredClient.focus();
-        if ('navigate' in preferredClient && !preferredClient.url.includes('/dashboard/orders')) {
-          try {
-            await preferredClient.navigate(targetUrl);
-          } catch {
-            // ignore navigation errors
-          }
+        try {
+          preferredClient.postMessage({
+            type: 'MENUPLUS_NAVIGATE_ORDERS',
+            url: targetUrl,
+            rid: targetRid,
+          });
+        } catch {
+          // ignore postMessage errors
         }
         return;
       }

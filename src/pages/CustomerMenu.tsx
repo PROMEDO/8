@@ -29,8 +29,6 @@ import {
   Menu,
   MessageCircle,
   Minus,
-  Moon,
-  Palette,
   Plus,
   RotateCw,
   Search,
@@ -43,7 +41,6 @@ import {
   Sparkles,
   Star,
   Store,
-  Sun,
   Trash2,
   Truck,
   Users,
@@ -137,108 +134,7 @@ import {
   formatTime12,
 } from '../utils/availability';
 
-interface DemoViewerOption {
-  id: string;
-  label: string;
-  sub: string;
-  shape?: MenuThemeShape;
-  preset?: string;
-  mode?: 'light' | 'dark';
-  lay?: 'list' | 'grid' | 'grid3' | 'grid4';
-}
 
-interface DemoViewerOverride {
-  id: string;
-  shape: MenuThemeShape;
-  preset: string;
-  mode: 'light' | 'dark';
-  lay?: 'list' | 'grid' | 'grid3' | 'grid4';
-}
-
-const DEMO_VIEWER_STORAGE_KEY = 'mp_demo_viewer_appearance';
-
-const DEMO_THEME_OPTIONS: DemoViewerOption[] = [
-  { id: 'default', label: 'الافتراضي', sub: 'الإعداد المحفوظ في المنصة' },
-  { id: 'menux', label: '4. مظهر منيو إكس', sub: 'غلاف متحرك وتصنيفات دائرية', shape: 'menux', preset: 'menux-orange', mode: 'light', lay: 'list' },
-  { id: 'toters', label: '1. مظهر توترز', sub: 'بطاقة عائمة وقوائم توصيل', shape: 'toters', preset: 'toters', mode: 'light', lay: 'list' },
-  { id: 'theme4', label: '2. البوستر الجريء', sub: 'ترويسة مموجة وبطاقات بارزة', shape: 'theme4', preset: 'theme4-kudo', mode: 'light', lay: 'grid' },
-  { id: 'theme5', label: '3. مظهر التوصيل العصري', sub: 'تطبيق توصيل دافئ وفروع', shape: 'theme5', preset: 'theme5-shawarmer', mode: 'light', lay: 'list' },
-  { id: 'modern-grid', label: 'شبكة عصرية', sub: 'بطاقات شبكية متناسقة', shape: 'modern', preset: 'emerald', mode: 'dark', lay: 'grid' },
-];
-
-function readDemoViewerAppearance(): DemoViewerOverride | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.sessionStorage.getItem(DEMO_VIEWER_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || typeof parsed.id !== 'string') return null;
-    if (parsed.id === 'default' && (parsed.mode === 'light' || parsed.mode === 'dark')) {
-      return {
-        id: 'default',
-        shape: (parsed.shape as MenuThemeShape) || 'toters',
-        preset: typeof parsed.preset === 'string' && parsed.preset ? parsed.preset : 'toters',
-        mode: parsed.mode,
-        lay: parsed.lay,
-      };
-    }
-    const matched = DEMO_THEME_OPTIONS.find((opt) => opt.id === parsed.id && opt.id !== 'default');
-    if (!matched || !matched.shape || !matched.preset) return null;
-    return {
-      id: matched.id,
-      shape: matched.shape,
-      preset: matched.preset,
-      mode: parsed.mode === 'light' || parsed.mode === 'dark' ? parsed.mode : matched.mode || 'light',
-      lay: matched.lay,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function applyDemoViewerAppearance(
-  optionId: string,
-  modeOverride?: 'light' | 'dark',
-  fallbackShape: MenuThemeShape = 'toters',
-  fallbackPreset = 'toters'
-): DemoViewerOverride | null {
-  if (typeof window === 'undefined') return null;
-  let nextOverride: DemoViewerOverride | null = null;
-  try {
-    if (optionId === 'default' && !modeOverride) {
-      window.sessionStorage.removeItem(DEMO_VIEWER_STORAGE_KEY);
-      nextOverride = null;
-    } else {
-      const matched = DEMO_THEME_OPTIONS.find((o) => o.id === optionId && o.id !== 'default');
-      if (matched && matched.shape && matched.preset) {
-        const nextPayload: DemoViewerOverride = {
-          id: matched.id,
-          shape: matched.shape,
-          preset: matched.preset,
-          mode: modeOverride || matched.mode || 'light',
-          lay: matched.lay,
-        };
-        window.sessionStorage.setItem(DEMO_VIEWER_STORAGE_KEY, JSON.stringify(nextPayload));
-        nextOverride = nextPayload;
-      } else if (modeOverride) {
-        const nextPayload: DemoViewerOverride = {
-          id: optionId || 'default',
-          shape: fallbackShape,
-          preset: fallbackPreset,
-          mode: modeOverride,
-        };
-        window.sessionStorage.setItem(DEMO_VIEWER_STORAGE_KEY, JSON.stringify(nextPayload));
-        nextOverride = nextPayload;
-      } else {
-        window.sessionStorage.removeItem(DEMO_VIEWER_STORAGE_KEY);
-        nextOverride = null;
-      }
-    }
-  } catch {
-    // ignore sessionStorage restrictions
-  }
-  return nextOverride;
-}
 
 interface PublicMenuViewProps {
   restaurantId: string;
@@ -983,11 +879,7 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
     [restaurantId, dbRev, syncTick]
   );
   const rest = useMemo(() => {
-    const normalized =
-      rawRest && rawRest.isBranch && rawRest.branchName?.trim()
-        ? { ...rawRest, n: rawRest.branchName.trim() }
-        : rawRest;
-    return normalized ? ensureRestaurantDefaults(normalized) : undefined;
+    return rawRest ? ensureRestaurantDefaults(rawRest) : undefined;
   }, [rawRest]);
   const resolvedPlan = useMemo(() => resolveRestaurantPlan(rest, getPlans()), [rest, dbRev, syncTick]);
   const terms = useMemo(() => getBusinessTerms(rest?.projectType), [rest?.projectType]);
@@ -1000,27 +892,10 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
     [terms.pickupLabel, terms.dineInOrBranchNote]
   );
   const isEstore = terms.isStore;
-  const [demoViewerOverrideState, setDemoViewerOverrideState] = useState<DemoViewerOverride | null>(() =>
-    readDemoViewerAppearance()
-  );
-  useEffect(() => {
-    if (restaurantId === 'demo') {
-      setDemoViewerOverrideState(readDemoViewerAppearance());
-    }
-  }, [restaurantId]);
-  const demoViewerOverride = restaurantId === 'demo' && !isEstore ? demoViewerOverrideState : null;
-  const resolvedThemePreset = demoViewerOverride
-    ? demoViewerOverride.preset
-    : isEstore
-    ? 'estore'
-    : rest?.themePreset;
-  const resolvedThemeMode = demoViewerOverride
-    ? demoViewerOverride.mode
-    : isEstore
-    ? 'light'
-    : rest?.themeMode;
+  const resolvedThemePreset = isEstore ? 'estore' : rest?.themePreset;
+  const resolvedThemeMode = isEstore ? 'light' : rest?.themeMode;
   const activeTheme = getMenuThemeById(resolvedThemePreset, resolvedThemeMode);
-  const rawCandidateShape = demoViewerOverride ? demoViewerOverride.shape : rest?.themeShape;
+  const rawCandidateShape = rest?.themeShape;
   const candidateShape = (rawCandidateShape as string) === 'theme6' ? 'theme5' : rawCandidateShape;
   const activeShape: MenuThemeShape = isEstore
     ? 'estore'
@@ -1055,7 +930,7 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
   const isTheme6 = !isEstore && activeShape === 'theme5';
   const isMenuxTheme = !isEstore && activeShape === 'menux';
   const isCustomPreset =
-    !demoViewerOverride && !isEstore && rest?.themePreset === 'custom' && resolvedPlan.perms.customColors;
+    !isEstore && rest?.themePreset === 'custom' && resolvedPlan.perms.customColors;
   const hasKnownPreset = Boolean(
     !isEstore &&
     resolvedThemePreset &&
@@ -1065,8 +940,6 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
   const currency = String(rest?.currency || 'د.ع').trim();
   const brandColor = isEstore
     ? '#222222'
-    : demoViewerOverride
-    ? activeTheme.brand
     : isCustomPreset
     ? (rest?.color || activeTheme.brand)
     : hasKnownPreset
@@ -1074,8 +947,6 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
     : (resolvedPlan.perms.customColors && rest?.color ? rest.color : activeTheme.brand);
   const customBgColor = isEstore
     ? '#ffffff'
-    : demoViewerOverride
-    ? activeTheme.bg
     : isCustomPreset && rest?.bgColor
     ? rest.bgColor
     : rest?.themeMode === 'auto'
@@ -1085,15 +956,11 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
     : activeTheme.bg;
   const isLightMenu = isEstore
     ? true
-    : demoViewerOverride
-    ? activeTheme.mode === 'light'
     : isCustomPreset && rest?.bgColor
     ? getContrastInk(rest.bgColor) === '#0f172a'
     : activeTheme.mode === 'light';
   const effectiveSurface = isEstore
     ? '#ffffff'
-    : demoViewerOverride
-    ? activeTheme.surface
     : isCustomPreset && rest?.bgColor
     ? isLightMenu
       ? `color-mix(in srgb, ${customBgColor} 35%, #ffffff)`
@@ -1101,8 +968,6 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
     : activeTheme.surface;
   const effectiveSurfaceSoft = isEstore
     ? '#f8f8f8'
-    : demoViewerOverride
-    ? activeTheme.surfaceSoft
     : isCustomPreset && rest?.bgColor
     ? isLightMenu
       ? `color-mix(in srgb, ${customBgColor} 88%, #0f172a)`
@@ -1110,8 +975,6 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
     : activeTheme.surfaceSoft;
   const effectiveInk = isEstore
     ? '#222222'
-    : demoViewerOverride
-    ? activeTheme.text
     : isCustomPreset && rest?.bgColor
     ? isLightMenu
       ? '#0f172a'
@@ -1119,8 +982,6 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
     : activeTheme.text;
   const effectiveMuted = isEstore
     ? '#7e7e7e'
-    : demoViewerOverride
-    ? activeTheme.muted
     : isCustomPreset && rest?.bgColor
     ? isLightMenu
       ? '#475569'
@@ -1128,8 +989,6 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
     : activeTheme.muted;
   const effectiveLine = isEstore
     ? '#eaeaea'
-    : demoViewerOverride
-    ? activeTheme.line
     : isCustomPreset && rest?.bgColor
     ? isLightMenu
       ? 'rgba(15, 23, 42, 0.14)'
@@ -1440,8 +1299,6 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
   const [menuDrawerOpen, setMenuDrawerOpen] = useState(false);
   const [storeInfoOpen, setStoreInfoOpen] = useState(false);
   const [storeInfoHoursOpen, setStoreInfoHoursOpen] = useState(true);
-  const [instantModeSwitching, setInstantModeSwitching] = useState(false);
-  const instantModeTimerRef = useRef<number | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -2050,15 +1907,27 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
   const [revRate, setRevRate] = useState(5);
   const [revComment, setRevComment] = useState('');
 
-  // Only show owner controls if logged in as the menu owner (including demo/admin previewing their menu or any child branch)
+  // Only show owner controls if logged in as the actual owner/manager of THIS menu (or its parent/branch family)
+  const canManageMenu = Boolean(
+    session && !(session.admin && session.menuLoggedOut && !session.impersonating)
+  );
+  const sessionRid = String(session?.rid || '').trim();
+  const sessionPersonalRid = String(session?.personalRid || '').trim();
+  const sessionRest = sessionRid ? getItem<Restaurant>(`restaurants/${sessionRid}`) : undefined;
+  const sessionRootRid = String(sessionRest?.parentRid || sessionRid).trim();
+  const allowedBranchList = Array.isArray(session?.allowedBranchIds)
+    ? (session.allowedBranchIds as unknown[]).map((id) => String(id || '').trim()).filter(Boolean)
+    : [];
   const isOwner = Boolean(
-    session &&
-    (
-      (session.admin && !session.menuLoggedOut) ||
-      session.rid === restaurantId ||
-      session.personalRid === restaurantId ||
-      (rest?.parentRid && (session.rid === rest.parentRid || session.personalRid === rest.parentRid))
-    )
+    canManageMenu &&
+      (sessionRid === restaurantId ||
+        sessionPersonalRid === restaurantId ||
+        (rest?.parentRid &&
+          (sessionRid === rest.parentRid ||
+            sessionPersonalRid === rest.parentRid ||
+            sessionRootRid === rest.parentRid)) ||
+        (sessionRootRid && sessionRootRid === restaurantId) ||
+        allowedBranchList.includes(restaurantId))
   );
 
   const parentRestForActive = rest?.parentRid
@@ -2149,7 +2018,7 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
     };
   }, [restaurantId, isCatalogViewOnly, orderType, rawCatById, nowDate, dbRev, syncTick]);
 
-  const rawLay = demoViewerOverride?.lay || rest?.lay;
+  const rawLay = rest?.lay;
   const layout: 'grid4' | 'grid3' | 'grid' | 'list' =
     rawLay === 'grid4' || rawLay === 'cards'
       ? 'grid4'
@@ -3270,7 +3139,7 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
 
   return (
     <div
-      className={`pm-page ${isLightMenu ? 'pm-light' : ''} ${isEstore ? 'pm-estore-page' : ''} ${instantModeSwitching ? 'pm-mode-snapping' : ''}`}
+      className={`pm-page ${isLightMenu ? 'pm-light' : ''} ${isEstore ? 'pm-estore-page' : ''}`}
       data-shape={activeShape}
       data-mode={isLightMenu ? 'light' : 'dark'}
       data-preset={isEstore ? 'estore' : isCustomPreset ? 'custom' : activeTheme.id}
@@ -3354,7 +3223,7 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
         </div>
       )}
 
-      {/* Owner Preview Top Bar: ONLY 'Back to Edit' button */}
+      {/* Owner Preview Top Bar: ONLY shown when viewing your own owned menu */}
       {isOwner && (
         <div className="pm-owner-preview-bar">
           <button
@@ -3380,85 +3249,23 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
             }}
           >
             <ArrowRight size={15} />
-            <span>عد للتعديل</span>
+            <span>عدل المنيو الخاص بك</span>
           </button>
         </div>
       )}
 
-      {/* Demo Platform Top Bar + Ephemeral Theme Switcher (Viewer-only session preview, never saved to DB) */}
-      {restaurantId === 'demo' && !isEstore && (
+      {/* Demo Platform Top Bar: back-to-home link for non-owner visitors */}
+      {restaurantId === 'demo' && !isEstore && !isOwner && (
         <div className="pm-demo-bar">
-          {!isOwner && (
-            <button
-              type="button"
-              className="pm-demo-back-btn"
-              onClick={() => navigateToMainSite('/', onNavigate, getSite())}
-              aria-label="العودة للرئيسية"
-            >
-              <ArrowRight size={14} />
-              <span>الرئيسية</span>
-            </button>
-          )}
-
-          <div className="pm-demo-switcher-wrap">
-            <button
-              type="button"
-              className="pm-demo-switcher-btn"
-              title="اضغط للتبديل المباشر إلى الشكل التالي"
-              onClick={() => {
-                const currentId = demoViewerOverride?.id || 'default';
-                const currentIdx = Math.max(
-                  0,
-                  DEMO_THEME_OPTIONS.findIndex((o) => o.id === currentId)
-                );
-                let nextIdx = (currentIdx + 1) % DEMO_THEME_OPTIONS.length;
-                if (
-                  currentId === 'default' &&
-                  DEMO_THEME_OPTIONS[nextIdx]?.shape === activeShape
-                ) {
-                  nextIdx = (nextIdx + 1) % DEMO_THEME_OPTIONS.length;
-                }
-                setDemoViewerOverrideState(
-                  applyDemoViewerAppearance(DEMO_THEME_OPTIONS[nextIdx]?.id || 'default')
-                );
-              }}
-            >
-              <Palette size={14} style={{ color: accentText, flexShrink: 0 }} />
-              <span className="pm-demo-switcher-label">
-                الشكل:{' '}
-                {DEMO_THEME_OPTIONS.find((o) => o.id === (demoViewerOverride?.id || 'default'))?.label ||
-                  'الافتراضي'}
-              </span>
-              <RotateCw size={12} style={{ opacity: 0.78, flexShrink: 0 }} />
-            </button>
-
-            <button
-              type="button"
-              className="pm-demo-mode-btn"
-              title={isLightMenu ? 'تبديل إلى الوضع الليلي' : 'تبديل إلى الوضع النهاري'}
-              aria-label={isLightMenu ? 'تبديل إلى الوضع الليلي' : 'تبديل إلى الوضع النهاري'}
-              onClick={() => {
-                if (instantModeTimerRef.current !== null) {
-                  window.clearTimeout(instantModeTimerRef.current);
-                }
-                setInstantModeSwitching(true);
-                setDemoViewerOverrideState(
-                  applyDemoViewerAppearance(
-                    demoViewerOverride?.id || 'default',
-                    isLightMenu ? 'dark' : 'light',
-                    activeShape,
-                    activeTheme.id
-                  )
-                );
-                instantModeTimerRef.current = window.setTimeout(() => {
-                  instantModeTimerRef.current = null;
-                  setInstantModeSwitching(false);
-                }, 90);
-              }}
-            >
-              {isLightMenu ? <Moon size={15} /> : <Sun size={15} />}
-            </button>
-          </div>
+          <button
+            type="button"
+            className="pm-demo-back-btn"
+            onClick={() => navigateToMainSite('/', onNavigate, getSite())}
+            aria-label="العودة للرئيسية"
+          >
+            <ArrowRight size={14} />
+            <span>الرئيسية</span>
+          </button>
         </div>
       )}
 
@@ -4662,7 +4469,7 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
               const t6ClosingDisplay = formatT6ClosingTime(rest, nowDate);
               const t6IsClosedAllDay = t6ClosingDisplay === 'مغلق اليوم';
               const t6ShowClosingTime =
-                !t6IsClosedAllDay && (openNow || Boolean(rest.acceptOrdersWhenClosed) || Boolean(demoViewerOverride));
+                !t6IsClosedAllDay && (openNow || Boolean(rest.acceptOrdersWhenClosed));
               const t6PrepTimeText = String((rest as Record<string, unknown>).prepTime || '').trim() || '15 دقيقة';
               const t6DeliveryText = String((rest as Record<string, unknown>).deliveryTime || '').trim() || '34 دقيقة';
               const t6MinOrderText = minOrderEnabled && minOrderAmount > 0 ? fmtMoney(minOrderAmount) : fmtMoney(0);
@@ -9363,7 +9170,7 @@ const PublicMenuContent: React.FC<PublicMenuContentProps> = ({
               {(familyBranches && familyBranches.length > 0 ? familyBranches : [rest]).map((br) => {
                 const isSelected = t6PendingBranchId === br.id;
                 const branchLabel =
-                  String((br as Record<string, unknown>).address || br.branchName || br.region || br.n || '').trim();
+                  String(br.branchName || (br as Record<string, unknown>).address || br.region || br.n || '').trim();
                 const distLabel = String((br as Record<string, unknown>).distanceLabel || (br.region ? br.region : 'متاح للطلب'));
                 const mapHref = br.mapUrl || br.wazeUrl || '';
                 return (
@@ -10379,13 +10186,22 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
     }
 
     const mainBranch = getItem<Restaurant>(`restaurants/${rootId}`) || entry;
+    const canManageMenu = Boolean(
+      session && !(session.admin && session.menuLoggedOut && !session.impersonating)
+    );
+    const sessionRid = String(session?.rid || '').trim();
+    const sessionPersonalRid = String(session?.personalRid || '').trim();
+    const allowedBranchList = Array.isArray(session?.allowedBranchIds)
+      ? (session.allowedBranchIds as unknown[]).map((id) => String(id || '').trim()).filter(Boolean)
+      : [];
     const owner = Boolean(
-      session &&
-        ((session.admin && !session.menuLoggedOut) ||
-          session.rid === rootId ||
-          session.personalRid === rootId ||
-          visitedUp.has(String(session.rid || '')) ||
-          visitedUp.has(String(session.personalRid || '')))
+      canManageMenu &&
+        (sessionRid === rootId ||
+          sessionPersonalRid === rootId ||
+          visitedUp.has(sessionRid) ||
+          visitedUp.has(sessionPersonalRid) ||
+          allowedBranchList.includes(resolvedId) ||
+          allowedBranchList.includes(rootId))
     );
 
     const mainIsActive = mainBranch ? mainBranch.a !== 0 : true;
@@ -10492,7 +10308,7 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
     setBranchPickerOpen(false);
     if (typeof window !== 'undefined') {
       if (chosenBranch) {
-        const chosenTitle = (chosenBranch.branchName || '').trim() || chosenBranch.n;
+        const chosenTitle = chosenBranch.n;
         if (chosenTitle) {
           document.title = chosenTitle;
         }

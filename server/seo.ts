@@ -818,10 +818,7 @@ async function injectSeoMetaIntoHtml(
       matchedFamily = resolvePublicMenuFamily(allData, targetSlugOrId);
       const matchedRest = matchedFamily?.rest;
       if (matchedRest && matchedFamily) {
-        const restName =
-          matchedRest.isBranch && String(matchedRest.branchName || '').trim()
-            ? String(matchedRest.branchName).trim()
-            : String(matchedRest.n || 'المنيو الإلكتروني');
+        const restName = String(matchedRest.n || 'المنيو الإلكتروني');
         const rawTagline = String(matchedRest.tagline || '').trim();
         const isMatchedStore =
           String(matchedRest.projectType || '').toLowerCase().trim() === 'store';

@@ -4,6 +4,8 @@
  */
 
 
+import { getAuthHeaders } from './storage';
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -44,6 +46,90 @@ export async function requestDashboardNotificationPermission(): Promise<PushPerm
   }
 }
 
+export interface OrderOsNotificationPayload {
+  orderId: string;
+  rid: string;
+  title: string;
+  body: string;
+  url?: string;
+}
+
+export async function showOrderOsNotification(payload: OrderOsNotificationPayload): Promise<boolean> {
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  if (Notification.permission !== 'granted') return false;
+
+  const cleanOrderId = String(payload.orderId || '').trim();
+  const tag = cleanOrderId ? `menuplus-order-${cleanOrderId}` : `menuplus-new-order-${Date.now()}`;
+  const targetUrl = payload.url || '/dashboard/orders';
+
+  const swOptions = {
+    body: payload.body,
+    icon: '/pwa-192x192.png',
+    badge: '/pwa-192x192.png',
+    tag,
+    renotify: false,
+    requireInteraction: true,
+    vibrate: [220, 100, 220],
+    dir: 'rtl' as const,
+    lang: 'ar',
+    data: {
+      url: targetUrl,
+      rid: payload.rid,
+      orderId: cleanOrderId,
+    },
+  } as NotificationOptions;
+
+  try {
+    if ('serviceWorker' in navigator) {
+      let reg = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+      if (!reg) {
+        reg = await Promise.race<ServiceWorkerRegistration | undefined>([
+          navigator.serviceWorker.ready,
+          new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 1500)),
+        ]);
+      }
+      if (reg && typeof reg.showNotification === 'function') {
+        if (cleanOrderId && typeof reg.getNotifications === 'function') {
+          const existing = await reg.getNotifications({ tag }).catch(() => []);
+          if (existing && existing.length > 0) {
+            return true;
+          }
+        }
+        await reg.showNotification(payload.title, swOptions);
+        return true;
+      }
+    }
+  } catch {
+    // Fall back to window.Notification on desktop browsers without active SW
+  }
+
+  try {
+    const notif = new Notification(payload.title, {
+      body: payload.body,
+      icon: '/pwa-192x192.png',
+      tag,
+      dir: 'rtl',
+      lang: 'ar',
+      requireInteraction: true,
+    });
+    notif.onclick = () => {
+      try {
+        window.focus();
+        window.dispatchEvent(
+          new CustomEvent('menuplus_open_orders', {
+            detail: { rid: payload.rid, url: targetUrl },
+          })
+        );
+      } finally {
+        notif.close();
+      }
+    };
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function syncDashboardPushSubscription(options?: {
   requestPermission?: boolean;
 }): Promise<{
@@ -66,36 +152,70 @@ export async function syncDashboardPushSubscription(options?: {
   }
 
   try {
-    const reg = await navigator.serviceWorker.ready;
+    const reg = await Promise.race<ServiceWorkerRegistration | undefined>([
+      navigator.serviceWorker.ready,
+      new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 4000)),
+    ]);
     if (!reg || !reg.pushManager) {
       return { ok: false, permission, subscribed: false };
     }
 
-    let subscription = await reg.pushManager.getSubscription();
-    if (!subscription) {
-      const keyRes = await fetch('/api/pwa/push-public-key', {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      if (!keyRes.ok) {
-        return { ok: false, permission, subscribed: false };
-      }
-      const keyData = (await keyRes.json()) as { publicKey?: string };
-      const publicKey = String(keyData.publicKey || '').trim();
-      if (!publicKey) {
-        return { ok: false, permission, subscribed: false };
-      }
+    const keyRes = await fetch('/api/pwa/push-public-key', {
+      credentials: 'include',
+      headers: getAuthHeaders(),
+      cache: 'no-store',
+    });
+    if (!keyRes.ok) {
+      return { ok: false, permission, subscribed: false };
+    }
+    const keyData = (await keyRes.json()) as { publicKey?: string };
+    const publicKey = String(keyData.publicKey || '').trim();
+    if (!publicKey) {
+      return { ok: false, permission, subscribed: false };
+    }
 
-      subscription = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource,
-      });
+    const expectedKeyBytes = urlBase64ToUint8Array(publicKey);
+    let subscription = await reg.pushManager.getSubscription();
+    if (subscription) {
+      const existingKeyBuf = subscription.options?.applicationServerKey;
+      if (existingKeyBuf) {
+        const existingBytes = new Uint8Array(existingKeyBuf);
+        const mismatch =
+          existingBytes.length !== expectedKeyBytes.length ||
+          existingBytes.some((b, idx) => b !== expectedKeyBytes[idx]);
+        if (mismatch) {
+          await subscription.unsubscribe().catch(() => false);
+          subscription = null;
+        }
+      }
+    }
+
+    if (!subscription) {
+      try {
+        subscription = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: expectedKeyBytes as unknown as BufferSource,
+        });
+      } catch {
+        const stale = await reg.pushManager.getSubscription().catch(() => null);
+        if (stale) {
+          await stale.unsubscribe().catch(() => false);
+          subscription = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: expectedKeyBytes as unknown as BufferSource,
+          });
+        }
+      }
+    }
+
+    if (!subscription) {
+      return { ok: false, permission, subscribed: false };
     }
 
     const res = await fetch('/api/pwa/push-subscribe', {
       method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ subscription: subscription.toJSON() }),
     });
 

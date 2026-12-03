@@ -82,6 +82,7 @@ import {
   getDashboardNotificationPermission,
   isWebPushSupported,
   requestDashboardNotificationPermission,
+  showOrderOsNotification,
   syncDashboardPushSubscription,
   type PushPermissionState,
 } from '../../utils/pwaPush';
@@ -1028,10 +1029,12 @@ function useDashboardController({
     setNotificationPermission(res.permission);
     if (res.subscribed && !opts?.silent && prevPerm !== 'granted') {
       showToast('تم تفعيل إشعارات الطلبات الجديدة حتى عند إغلاق التطبيق ✓');
+    } else if (res.permission === 'granted' && !res.subscribed && !opts?.silent && prevPerm !== 'granted') {
+      showToast('تم تفعيل إشعارات الجهاز للطلبات الجديدة ✓');
     } else if (res.permission === 'denied' && !opts?.silent) {
       showToast('تم حظر الإشعارات من إعدادات المتصفح — يمكنك تفعيلها من إعدادات الموقع');
     }
-    return res.subscribed;
+    return res.subscribed || res.permission === 'granted';
   };
 
   useEffect(() => {
@@ -1052,7 +1055,7 @@ function useDashboardController({
 
     void runSync();
 
-    // One-time gesture fallback in case browser/iOS Safari requires user tap for Notification.requestPermission()
+    // One-time click gesture fallback (iOS 16.4+ installed PWA requires click/touchend user activation)
     const handleFirstTap = async () => {
       if (getDashboardNotificationPermission() === 'default') {
         const perm = await requestDashboardNotificationPermission();
@@ -1062,11 +1065,11 @@ function useDashboardController({
         }
       }
     };
-    window.addEventListener('pointerdown', handleFirstTap, { once: true, passive: true });
+    window.addEventListener('click', handleFirstTap, { once: true, passive: true });
 
     return () => {
       cancelled = true;
-      window.removeEventListener('pointerdown', handleFirstTap);
+      window.removeEventListener('click', handleFirstTap);
     };
   }, [rid, pushSupported]);
 
@@ -1301,8 +1304,7 @@ function useDashboardController({
       logoHash = `${(h >>> 0).toString(16)}_${effectivePwaLogo.length}`;
     }
 
-    const pwaDisplayName =
-      rid !== mainRid ? rest.branchName?.trim() || rest.n : rest.branchName?.trim() || rest.n;
+    const pwaDisplayName = (rest.n || mainRest.n || '').trim();
     const params = new URLSearchParams();
     params.set('rid', rid);
     if (effectivePwaSlug) params.set('slug', effectivePwaSlug);
@@ -1354,7 +1356,7 @@ function useDashboardController({
     if (appleTitle) {
       appleTitle.setAttribute('content', shortTitle);
     }
-  }, [rid, mainRid, rest.n, rest.branchName, effectivePwaLogo, effectivePwaSlug]);
+  }, [rid, mainRid, rest.n, mainRest.n, effectivePwaLogo, effectivePwaSlug]);
 
   // CATEGORIES STATE
   const [searchCatQuery, setSearchCatQuery] = useState('');
@@ -3937,7 +3939,21 @@ function useDashboardController({
     if (opts?.currentDigest) {
       hydratedSettingsSigRef.current = opts.currentDigest;
     }
-    await putItemAndSync<Restaurant>(`restaurants/${rid}`, updatedPayload);
+    const batchUpdates: Record<string, Restaurant> = {
+      [`restaurants/${rid}`]: updatedPayload,
+    };
+    if (rid === mainRid && updatedPayload.n && branchesList.length > 0) {
+      for (const branch of branchesList) {
+        if (branch.id && branch.n !== updatedPayload.n) {
+          batchUpdates[`restaurants/${branch.id}`] = { ...branch, n: updatedPayload.n };
+        }
+      }
+    }
+    if (Object.keys(batchUpdates).length > 1) {
+      await putManyAndSync(batchUpdates);
+    } else {
+      await putItemAndSync<Restaurant>(`restaurants/${rid}`, updatedPayload);
+    }
     onRefresh();
     if (opts?.showNotification !== false) {
       showToast('تم حفظ التغيرات');
@@ -4701,6 +4717,20 @@ function useDashboardController({
       const tone = (addonsStateRef.current.audioBell?.tone || 'bell') as 'chime' | 'bell' | 'alert';
       unlockBellAudio();
       playBellTone(tone);
+    },
+    testDeviceNotification: async () => {
+      const ok = await enableDashboardPushNotifications({ silent: false });
+      if (!ok) return;
+      const shown = await showOrderOsNotification({
+        orderId: `test_${Date.now()}`,
+        rid,
+        title: `🔔 طلب تجريبي — ${rest.n || 'Menu Plus'}`,
+        body: 'هذا شكل إشعار الطلبات الجديدة على جهازك',
+        url: '/dashboard/orders',
+      });
+      if (shown) {
+        showToast('تم إرسال إشعار تجريبي إلى جهازك ✓');
+      }
     },
     restPhone,
     setRestPhone,

@@ -166,9 +166,7 @@ export async function sendOrderWebPushNotifications(
     return { sent: 0, removed: 0 };
   }
 
-  const menuTitle = String(rest?.n || 'Menu Plus').trim();
-  const branchTitle = String(rest?.branchName || '').trim();
-  const fullName = branchTitle && branchTitle !== menuTitle ? `${menuTitle} — ${branchTitle}` : menuTitle;
+  const fullName = String(rest?.n || 'Menu Plus').trim() || 'Menu Plus';
 
   const seqNum = ord.orderSeq || ord.seq;
   const orderCode = seqNum ? `#${seqNum}` : `#${String(ord.id || '').slice(-5).toUpperCase()}`;

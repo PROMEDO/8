@@ -272,10 +272,7 @@ export const HomePage: React.FC = () => {
   const allTipsCompleted = completedTipsCount >= dynamicTips.length;
 
   const activePlanName = resolvedPlan.plan.n;
-  const activeBranchDisplayName =
-    activeRid !== mainRid
-      ? rest.branchName?.trim() || rest.n
-      : rest.branchName?.trim() || rest.n;
+  const activeBranchDisplayName = (rest.n || '').trim() || 'Menu Plus';
 
   const homeAnalytics = useMemo(() => {
     const now = new Date();
@@ -627,7 +624,7 @@ export const HomePage: React.FC = () => {
             </span>
             <span className="mp-home-shortcut-body">
               <span className="mp-home-shortcut-label">
-                {branchesList.length > 0 ? activeBranchDisplayName : 'الفروع'}
+                {branchesList.length > 0 ? 'تبديل الفرع' : 'الفروع'}
               </span>
             </span>
             <ArrowUpRight size={17} className="mp-home-shortcut-arrow" />

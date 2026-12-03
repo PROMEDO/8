@@ -3052,10 +3052,17 @@ export function subscribeServerRealtime(opts: {
 
     const checkVersion = async (force = false) => {
       if (newEntry.stopped || newEntry.inFlight || newEntry.listeners.size === 0) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+      if (isHidden && opts.scope !== 'dashboard' && !force) return;
       if (sseConnected && !force) return;
       const now = Date.now();
-      const minGap = opts.scope === 'dashboard' ? (sseConnected ? 15_000 : 3_000) : 15_000;
+      const minGap = isHidden
+        ? 20_000
+        : opts.scope === 'dashboard'
+        ? sseConnected
+          ? 15_000
+          : 3_000
+        : 15_000;
       if (!force && now - newEntry.lastCheckedAt < minGap) {
         return;
       }

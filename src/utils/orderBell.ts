@@ -7,6 +7,7 @@
 import { Order, Restaurant } from '../types';
 import { buildDefaultAddons } from '../data/addonsCatalog';
 import { getCollection, getItem } from './storage';
+import { showOrderOsNotification } from './pwaPush';
 
 let sharedBellAudioCtx: AudioContext | null = null;
 let pendingBellTone: { tone: 'chime' | 'bell' | 'alert'; queuedAt: number } | null = null;
@@ -334,6 +335,38 @@ export function checkAndNotifyPendingOrders(
       ? `وصل طلب جديد (${seqLabel})`
       : `وصلت ${toNotify.length} طلبات جديدة`
   );
+
+  if (rest?.appNotificationsEnabled !== false) {
+    const restTitle = String(rest?.n || 'Menu Plus').trim() || 'Menu Plus';
+    const customerName = String(latest?.name || '').trim() || 'زبون';
+    const rawTotal = Number(latest?.tot ?? latest?.total ?? 0);
+    const currency = String(rest?.currency || 'IQD').toUpperCase() === 'USD' ? '$' : 'د.ع';
+    const totalFormatted =
+      Number.isFinite(rawTotal) && rawTotal > 0 ? `${rawTotal.toLocaleString('en-US')} ${currency}` : '';
+    const orderTypeLabel =
+      latest?.type === 'table'
+        ? `طاولة ${latest.table || ''}`.trim()
+        : latest?.type === 'pickup'
+        ? 'استلام من المطعم'
+        : 'توصيل';
+
+    const notifTitle =
+      toNotify.length === 1
+        ? `🔔 طلب جديد ${seqLabel} — ${restTitle}`
+        : `🔔 وصلت ${toNotify.length} طلبات جديدة — ${restTitle}`;
+    const notifBody =
+      toNotify.length === 1
+        ? `${customerName} • ${orderTypeLabel}${totalFormatted ? ` • ${totalFormatted}` : ''}`
+        : `أحدث طلب ${seqLabel} من ${customerName}${totalFormatted ? ` • ${totalFormatted}` : ''}`;
+
+    void showOrderOsNotification({
+      orderId: String(latest?.id || ''),
+      rid,
+      title: notifTitle,
+      body: notifBody,
+      url: '/dashboard/orders',
+    });
+  }
 
   return toNotify;
 }
